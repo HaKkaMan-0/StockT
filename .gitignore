@@ -1,0 +1,8 @@
+# 金鑰與資料庫不進 Git（schema.sql、seed.php、config.example.php 要進）
+stock_data/config.php
+stock_data/*.sqlite
+stock_data/*.sqlite-*
+
+.DS_Store
+Thumbs.db
+node_modules/

@@ -1,0 +1,142 @@
+# StockT：台股看盤與模擬下單（期末報告網站）
+
+在本機 XAMPP 上跑的台股看盤網站。Apache + PHP 做頁面與 JSON API，資料存在 SQLite，前端用原生 JavaScript 加 TradingView Lightweight Charts 畫圖。
+**全部是模擬交易，不接任何券商 API。**
+
+功能：登入、自選股（新增、刪除、拖曳排序）、日 K 與 1～60 分 K、技術指標（MA、EMA、布林、MACD、RSI、KD、ER）、即時報價與五檔、模擬下單（市價、限價、撤單）、持倉與損益、成交紀錄、交易筆記、手續費設定。
+
+沒有富果金鑰也能用：程式會自動切換成**模擬行情**（依股票代號與時間產生、可重現的價格），方便開發與做報告截圖。
+
+## 資料夾對應
+
+Git 裡的結構和 XAMPP 的結構一樣：
+
+| Git | 複製到 |
+|---|---|
+| `htdocs/stock/` | `C:\xampp\htdocs\stock\` |
+| `stock_data/` | `C:\xampp\stock_data\`（放在 htdocs 外面，瀏覽器拿不到） |
+
+```
+htdocs/stock/
+  index.php            看盤頁：自選股、K 線、五檔、下單面板、委託／持倉／筆記
+  login.php  logout.php
+  .htaccess            擋掉 api/_*.php、關閉目錄列表
+  api/
+    _bootstrap.php     讀 config、開 PDO、session、CSRF、JSON 回應
+    _market.php        行情：富果 API、模擬行情、快取、每分鐘呼叫上限
+    _trade.php         撮合、手續費與證交稅、持倉、帳戶彙總
+    quote.php  candles.php  daily.php  watchlist.php
+    orders.php  positions.php  memos.php  settings.php
+  assets/js/  app.js（輪詢與畫面） chart.js（圖表包裝） indicators.js（指標）
+  assets/css/style.css
+  assets/vendor/lightweight-charts/   Lightweight Charts 4.2.0（Apache 2.0，附 LICENSE）
+stock_data/
+  schema.sql  seed.php  config.example.php
+  config.php、app.sqlite  ← 自己產生，不進 Git
+tests/
+  trade_test.php        撮合與費用測試
+  indicators.test.js    指標測試
+```
+
+## 安裝（Windows + XAMPP）
+
+1. **複製檔案**：依上表把 `htdocs/stock` 和 `stock_data` 放到 XAMPP 底下。
+2. **開啟 PHP 擴充**：打開 `C:\xampp\php\php.ini`，確認下面三行前面**沒有分號**，改完重啟 Apache。
+   ```
+   extension=pdo_sqlite
+   extension=sqlite3
+   extension=curl
+   ```
+   如果 curl 連 https 出現 SSL 憑證錯誤，在 php.ini 設 `curl.cainfo` 指到憑證檔（例如 `C:\xampp\apache\bin\curl-ca-bundle.crt`），不要關掉 SSL 驗證。
+3. **設定**：把 `stock_data\config.example.php` 複製成 `config.php`。要用真實行情就填 `fugle_api_key`；留空就是模擬行情。
+4. **建資料庫與測試帳號**：
+   ```
+   C:\xampp\php\php.exe C:\xampp\stock_data\seed.php
+   ```
+   會建立 `app.sqlite`（WAL 模式）和帳號 **demo / demo1234**，初始資金 100 萬。要再加帳號：`php.exe seed.php 帳號 密碼`。
+5. 瀏覽器開 <http://localhost/stock/>。
+
+> 不用 XAMPP 也能快速試跑：在專案根目錄執行 `php -S 127.0.0.1:8080 -t htdocs`，開 <http://127.0.0.1:8080/stock/>。（內建伺服器不讀 `.htaccess`，但 `_*.php` 本身也會回 404。）
+
+### 晚上想測試撮合？
+
+撮合只在週一到週五 09:00～13:30 進行。開發或錄影展示時，可以在 `config.php` 設 `'force_market_open' => true`，任何時間都當作交易時段。**交報告前記得改回 false。**
+
+## API
+
+全部回 JSON：成功 `{"ok": true, "data": ...}`，失敗 `{"ok": false, "error": "..."}`。除了登入都要 session（未登入回 401）；POST 一律帶 header `X-CSRF-Token`（錯誤回 403），body 用 JSON。
+
+| 方法與路徑 | 用途 |
+|---|---|
+| `GET api/quote.php?symbol=2330` | 最新價、漲跌、五檔；2 秒內有快取直接回，取到新價就撮合該股掛單 |
+| `GET api/candles.php?symbol=2330&timeframe=5` | 盤中分 K，timeframe 為 1、3、5、10、15、30、60 |
+| `GET api/daily.php?symbol=2330` | 日 K，先讀 `daily_candles`，超過 30 分鐘才補抓缺的部分 |
+| `GET api/watchlist.php` | 自選股（附快取中的最新價，不另外打行情） |
+| `POST api/watchlist.php` | `{action: add/remove, symbol}`、`{action: reorder, symbols: [...]}` |
+| `GET api/orders.php?status=open` | 查單（open、filled、cancelled、rejected、all） |
+| `POST api/orders.php` | `{action: place, symbol, side, type, price, qty, note}`；`qty` 單位是**股**，須為 1000 的倍數 |
+| `POST api/orders.php` | `{action: cancel, order_id}`，退回凍結資金 |
+| `GET api/positions.php` | 持倉、現金、凍結、未實現與已實現損益、最近成交 |
+| `GET/POST api/memos.php` | 交易筆記：`create`、`update`、`delete` |
+| `GET/POST api/settings.php` | 手續費折扣與最低手續費；`reset_account` 重設模擬帳戶 |
+
+## 模擬撮合規則
+
+- 時段：週一到週五 09:00～13:30（台北時間）。**不處理國定休市日**（已知限制）。
+- 市價單只能在交易時段下；限價單休市時也能掛，開盤後撮合。
+- 買單凍結「價格 × 股數 + 預估手續費」，現金不足就 rejected；市價買用當下最佳賣價估算。
+- 賣單可賣股數 = 持股 − 其他未成交賣單。不做融券、當沖。
+- 市價買以最佳賣價、市價賣以最佳買價立即成交；限價買在最佳賣價 ≤ 限價時以最佳賣價成交，限價賣反之。整筆成交，不模擬部分成交與排隊。
+- quote.php 取到新報價後，在一個 SQLite transaction（`BEGIN IMMEDIATE`）裡逐筆檢查該股所有掛單。
+- 手續費 = max(四捨五入(成交金額 × 0.1425% × 折扣), 最低手續費)，買賣都收。證交稅：賣出 0.3%，不足一元不計。
+- 平均成本含買進手續費；賣出時已實現損益 = 成交金額 − 手續費 − 證交稅 − 平均成本 × 股數。
+- 另外加的檢查：限價要符合台股升降單位、在參考價 ±10% 內；單筆最多 499 張。
+
+## 輪詢節奏與富果用量
+
+| 資料 | 頻率 |
+|---|---|
+| 報價與五檔 | 交易時段每 2 秒；休市每 60 秒；頁籤隱藏時暫停 |
+| 分 K | 交易時段每 60 秒（伺服器快取 30 秒） |
+| 日 K | 開頁或切換時讀一次（伺服器 30 分鐘補抓一次） |
+| 帳戶、委託、自選股 | 交易時段每 10 秒；持倉估值用 15 秒內的報價 |
+
+同一檔 2 秒內不重打富果。另外伺服器記錄過去 60 秒的呼叫次數，超過 `fugle_rate_limit`（預設 55）就先回快取資料，不會超過免費方案每分鐘 60 次。
+
+## 安全做法
+
+- SQL 全部用 PDO prepared statements。
+- 密碼用 `password_hash` / `password_verify`；登入成功 `session_regenerate_id(true)`；cookie 設 HttpOnly、SameSite=Lax。
+- `user_id` 一律從 session 取。
+- 所有 POST（含登入、登出）檢查 CSRF token。
+- 前端畫面一律用 `textContent` 放資料，PHP 輸出用 `htmlspecialchars`。
+- `config.php`、`app.sqlite` 放在 htdocs 外面，也列在 `.gitignore`。
+- 下單參數在後端重新驗證（代號格式、股數、價格、升降單位）。
+
+## 測試
+
+```
+php tests/trade_test.php        # 手續費、證交稅、市價／限價成交、撤單、拒絕、損益、模擬行情
+node tests/indicators.test.js   # SMA、EMA、RSI（對照 StockCharts 範例）、布林、MACD、ER、KD
+```
+
+## 與 HANDOFF 的差異
+
+- `orders` 表多一個 `reserved` 欄位：記錄這張買單凍結了多少錢，撤單或成交時照這個數字退回，不受之後改手續費設定的影響。
+- 多了 `api/settings.php`（手續費設定、重設帳戶）、`api/_market.php`、`api/_trade.php`。
+- 模擬行情：沒有富果金鑰時自動使用。
+- `indicators.js` 是依 HANDOFF 列的參數重新寫的（Obsidian 插件原始碼不在這裡）。插件程式搬過來後，可以用 `tests/indicators.test.js` 比對兩邊結果再替換。
+- 證交稅「不足一元不計」（無條件捨去）；手續費依 HANDOFF 四捨五入。
+
+## 開工前要再核對
+
+- 富果端點與欄位（`intraday/quote`、`intraday/candles`、`historical/candles`），以及五檔 `size`、成交量的單位（目前畫面標示為「張」）。
+- 富果歷史 K 線一次可查的區間（目前一次抓一年）。
+
+## 還沒決定的事（HANDOFF 第 13 節）
+
+期末截止日與繳交方式、課程名稱與分組、老師指定的必做功能、TradingView 常用指標與警示、最低手續費（看券商；可在「設定」分頁調整）、日 K 用富果還是自己累積證交所資料。
+
+## 授權標示
+
+圖表使用 [TradingView Lightweight Charts™](https://www.tradingview.com/)（Apache 2.0），主圖開啟 `attributionLogo`，頁面下方附連結。行情資料來自富果 MarketData，依其使用規範：一人一個帳號，不轉售、不提供給第三人。

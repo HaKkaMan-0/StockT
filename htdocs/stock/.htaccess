@@ -1,0 +1,7 @@
+# 不列出資料夾內容
+Options -Indexes
+
+# api/_*.php 是內部共用檔，不能直接從瀏覽器開
+<FilesMatch "^_">
+    Require all denied
+</FilesMatch>
