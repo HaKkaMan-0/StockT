@@ -108,6 +108,16 @@
     },
   };
 
+  /** 'YYYY-MM-DD' → ISO 週代號，例如 '2026-W50' */
+  function isoWeek(ymd) {
+    const d = new Date(ymd + 'T00:00:00Z');
+    const day = (d.getUTCDay() + 6) % 7; // 週一 = 0
+    d.setUTCDate(d.getUTCDate() - day + 3); // 該週的週四決定年份
+    const firstThu = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+    const week = 1 + Math.round(((d - firstThu) / 86400000 - 3 + ((firstThu.getUTCDay() + 6) % 7)) / 7);
+    return `${d.getUTCFullYear()}-W${week}`;
+  }
+
   function fmt(v, d) {
     return v === null || v === undefined || Number.isNaN(v) ? '—' : Number(v).toFixed(d);
   }
@@ -137,9 +147,10 @@
     }
 
     /** bars: [{time, open, high, low, close, volume}]；分 K 的 time 是 unix 秒 */
-    setData(bars, { intraday }) {
+    setData(bars, { intraday, weekly = false }) {
       const changedMode = intraday !== this.intraday;
       this.intraday = intraday;
+      this.weekly = weekly;
       this.bars = bars.map((b) => ({ ...b }));
       if (changedMode) {
         const opts = { timeScale: { timeVisible: intraday } };
@@ -163,13 +174,13 @@
       if (r) this.syncRange(this.main, r);
     }
 
-    /** 用最新成交價更新最後一根 K 棒（日 K 換日時新增一根） */
+    /** 用最新成交價更新最後一根 K 棒（日 K 換日、週 K 換週時新增一根） */
     updateLast(price, quote) {
       if (!this.bars.length || price === null || price === undefined) return;
       const last = this.bars[this.bars.length - 1];
       if (!this.intraday && quote && quote.time) {
         const day = quote.time.slice(0, 10);
-        if (day > last.time) {
+        if (day > last.time && !(this.weekly && isoWeek(day) === isoWeek(last.time))) {
           this.bars.push({ time: day, open: quote.open ?? price, high: quote.high ?? price, low: quote.low ?? price, close: price, volume: 0 });
           this.fill();
           return;
@@ -298,8 +309,8 @@
       const chg = prev ? ((b.close - prev.close) / prev.close) * 100 : null;
       const cls = chg === null ? '' : chg >= 0 ? 'up' : 'down';
       const timeLabel = this.intraday
-        ? new Date((b.time + TZ_OFFSET) * 1000).toISOString().slice(11, 16)
-        : b.time;
+        ? new Date((b.time + TZ_OFFSET) * 1000).toISOString().slice(5, 16).replace('T', ' ')
+        : this.weekly ? `${b.time} 當週` : b.time;
       let html = `<span class="muted">${timeLabel}</span> 開 ${b.open} 高 ${b.high} 低 ${b.low} 收 <span class="${cls}">${b.close}</span>`
         + (chg === null ? '' : ` <span class="${cls}">(${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%)</span>`)
         + ` 量 ${(b.volume || 0).toLocaleString()}`;

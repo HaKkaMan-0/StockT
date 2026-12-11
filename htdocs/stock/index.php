@@ -72,14 +72,13 @@ $today = date('Y-m-d');
     </div>
     <div class="toolbar">
       <div class="seg" id="tf-buttons">
-        <button data-tf="D" class="active">日K</button>
-        <button data-tf="1">1分</button>
-        <button data-tf="3">3分</button>
-        <button data-tf="5">5分</button>
-        <button data-tf="10">10分</button>
-        <button data-tf="15">15分</button>
-        <button data-tf="30">30分</button>
-        <button data-tf="60">60分</button>
+        <button data-tf="1" title="當天 1 分 K">1分</button>
+        <button data-tf="5" title="當天 5 分 K">5分</button>
+        <button data-tf="15" title="當天 15 分 K">15分</button>
+        <button data-tf="60" title="當天 60 分 K">60分</button>
+        <button data-tf="240" title="近 30 天，每天 09:00–13:00、13:00–13:30 兩根">4H</button>
+        <button data-tf="D" class="active">日</button>
+        <button data-tf="W" title="由日 K 合成">週</button>
       </div>
       <div class="toggles" id="overlay-toggles">
         <label><input type="checkbox" data-ind="ma" checked> MA</label>

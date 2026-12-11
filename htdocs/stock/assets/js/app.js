@@ -9,10 +9,13 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const CSRF = $('meta[name="csrf-token"]').content;
+  // K 線刻度：分 K 與 4H（240）走 candles.php，日 D、週 W 走 daily.php
+  const TIMEFRAMES = ['1', '5', '15', '60', '240', 'D', 'W'];
+  const isDailyTf = (tf) => tf === 'D' || tf === 'W';
 
   const state = {
     symbol: localStorage.getItem('stockt.symbol') || null,
-    tf: localStorage.getItem('stockt.tf') || 'D',
+    tf: TIMEFRAMES.includes(localStorage.getItem('stockt.tf')) ? localStorage.getItem('stockt.tf') : 'D',
     side: 'buy',
     type: 'limit',
     quote: null,
@@ -216,18 +219,18 @@
     const symbol = state.symbol;
     const tf = state.tf;
     try {
-      const data = tf === 'D'
-        ? await api('daily.php?symbol=' + encodeURIComponent(symbol))
+      const data = isDailyTf(tf)
+        ? await api(`daily.php?symbol=${encodeURIComponent(symbol)}&period=${tf}`)
         : await api(`candles.php?symbol=${encodeURIComponent(symbol)}&timeframe=${tf}`);
       if (symbol !== state.symbol || tf !== state.tf) return; // 使用者已切換
-      chart.setData(data.candles, { intraday: tf !== 'D' });
+      chart.setData(data.candles, { intraday: !isDailyTf(tf), weekly: tf === 'W' });
       $('#legend').classList.toggle('empty', data.candles.length === 0);
-      if (!data.candles.length) $('#legend').textContent = tf === 'D' ? '沒有日 K 資料' : '今天還沒有分 K 資料（盤中才會有）';
+      if (!data.candles.length) $('#legend').textContent = isDailyTf(tf) ? '沒有日 K 資料' : '還沒有分 K 資料（盤中才會有）';
     } catch (e) {
       $('#legend').textContent = '圖表載入失敗：' + e.message;
     }
-    // 分 K 每 60 秒重抓；日 K 只在開頁或切換時讀
-    if (tf !== 'D' && state.marketOpen) schedule('candles', loadCandles, 60000);
+    // 分 K、4H 每 60 秒重抓；日 K、週 K 只在開頁或切換時讀
+    if (!isDailyTf(tf) && state.marketOpen) schedule('candles', loadCandles, 60000);
     else clearTimeout(state.timers.candles);
   }
 
@@ -245,7 +248,7 @@
       if (!firstQuote) chart.updateLast(q.last, q);
       if (!$('#o-price').value && q.last) $('#o-price').value = q.last;
       updateEstimate();
-      if (!wasOpen && state.marketOpen && state.tf !== 'D') loadCandles();
+      if (!wasOpen && state.marketOpen && !isDailyTf(state.tf)) loadCandles();
     } catch (e) {
       $('#q-time').textContent = '報價錯誤：' + e.message;
     }

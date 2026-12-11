@@ -12,7 +12,11 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 require_once __DIR__ . '/_trade.php';
 
 const FUGLE_BASE = 'https://api.fugle.tw/marketdata/v1.0/stock';
-const INTRADAY_TIMEFRAMES = [1, 3, 5, 10, 15, 30, 60];
+// K 線刻度：分 K 1、5、15、60，加上 4 小時（240）；日 K、週 K 走 daily.php
+const INTRADAY_TIMEFRAMES = [1, 5, 15, 60];
+const TF_4H = 240;
+const CANDLE_TIMEFRAMES = [1, 5, 15, 60, TF_4H];
+const H4_HISTORY_DAYS = 30; // 4 小時 K 往回抓幾天（日曆天）
 
 class RateLimited extends UserError
 {
@@ -177,6 +181,26 @@ function fugle_intraday_candles(string $symbol, int $tf): array
     return $out;
 }
 
+/**
+ * 富果歷史 60 分 K（給 4 小時 K 用）。分 K 歷史只提供近期資料，區間與欄位開工前請再核對官方文件。
+ */
+function fugle_hourly_history(string $symbol, string $from, string $to): array
+{
+    $d = fugle_get('/historical/candles/' . rawurlencode($symbol), [
+        'from' => $from, 'to' => $to, 'timeframe' => 60, 'fields' => 'open,high,low,close,volume',
+    ]);
+    $out = [];
+    foreach ($d['data'] ?? [] as $c) {
+        $out[] = [
+            'time' => strtotime($c['date']),
+            'open' => (float)$c['open'], 'high' => (float)$c['high'],
+            'low' => (float)$c['low'], 'close' => (float)$c['close'],
+            'volume' => (int)($c['volume'] ?? 0),
+        ];
+    }
+    return $out;
+}
+
 /** 富果歷史日 K（免費方案一次查詢區間以一年內為準，開工前請再核對官方文件）。 */
 function fugle_daily(string $symbol, string $from, string $to): array
 {
@@ -326,6 +350,90 @@ function get_quote(string $symbol, int $maxAge = 2): array
         match_open_orders($symbol, $q);
     }
     return $q;
+}
+
+/** candles.php 的入口：4 小時 K 另外處理，其他是當天分 K。 */
+function get_candles(string $symbol, int $tf): array
+{
+    return $tf === TF_4H ? get_4h_candles($symbol) : get_intraday_candles($symbol, $tf);
+}
+
+/**
+ * 4 小時 K：台股一天只交易 09:00–13:30（4.5 小時），以開盤 09:00 為起點每 4 小時切一根，
+ * 所以每天兩根：09:00–13:00（4 小時）、13:00–13:30（收盤前 30 分鐘）。這跟 TradingView 對
+ * 台股 240 分 K 的切法相同。資料來源是 60 分 K（09:00、10:00、11:00、12:00、13:00 各一根）。
+ */
+function aggregate_4h(array $bars60): array
+{
+    $out = [];
+    foreach ($bars60 as $b) {
+        $d = local_dt((int)$b['time']);
+        $block = (int)$d->format('G') < 13 ? '09:00' : '13:00';
+        $t = (new DateTimeImmutable($d->format('Y-m-d') . ' ' . $block, tz()))->getTimestamp();
+        if (!isset($out[$t])) {
+            $out[$t] = ['time' => $t] + array_intersect_key($b, array_flip(['open', 'high', 'low', 'close', 'volume']));
+        } else {
+            $out[$t]['high'] = max($out[$t]['high'], $b['high']);
+            $out[$t]['low'] = min($out[$t]['low'], $b['low']);
+            $out[$t]['close'] = $b['close'];
+            $out[$t]['volume'] += $b['volume'];
+        }
+    }
+    ksort($out);
+    return array_values($out);
+}
+
+/** 週 K：由日 K 合成，一週（週一到週五）一根，時間標在該週第一個交易日。 */
+function aggregate_weekly(array $daily): array
+{
+    $out = [];
+    foreach ($daily as $b) {
+        $week = (new DateTimeImmutable($b['time'], tz()))->format('o-W');
+        if (!isset($out[$week])) {
+            $out[$week] = $b;
+        } else {
+            $out[$week]['high'] = max($out[$week]['high'], $b['high']);
+            $out[$week]['low'] = min($out[$week]['low'], $b['low']);
+            $out[$week]['close'] = $b['close'];
+            $out[$week]['volume'] += $b['volume'];
+        }
+    }
+    return array_values($out);
+}
+
+function get_4h_candles(string $symbol): array
+{
+    $key = "c:$symbol:" . TF_4H;
+    if (($c = cache_get($key, is_trading_time() ? 300 : 1800)) !== null) {
+        return $c;
+    }
+    $from = local_dt()->modify('-' . H4_HISTORY_DAYS . ' days')->format('Y-m-d');
+    $today = local_dt()->format('Y-m-d');
+    try {
+        if (market_source() === 'fugle') {
+            // 歷史 60 分 K + 今天盤中 60 分 K，同一時間以盤中為準
+            $bars = [];
+            foreach (fugle_hourly_history($symbol, $from, $today) as $b) {
+                $bars[$b['time']] = $b;
+            }
+            foreach (fugle_intraday_candles($symbol, 60) as $b) {
+                $bars[$b['time']] = $b;
+            }
+            ksort($bars);
+            $bars = array_values($bars);
+        } else {
+            $bars = mock_hourly_history($symbol, $from);
+        }
+    } catch (RateLimited $e) {
+        $stale = cache_get_any($key);
+        if ($stale) {
+            return $stale['payload'];
+        }
+        throw $e;
+    }
+    $rows = aggregate_4h($bars);
+    cache_put($key, $rows);
+    return $rows;
 }
 
 function get_intraday_candles(string $symbol, int $tf): array
@@ -558,9 +666,26 @@ function mock_quote(string $sym): array
     ];
 }
 
-function mock_intraday_candles(string $sym, int $tf): array
+/** 從 $from 到目前交易日，每天的 60 分 K。 */
+function mock_hourly_history(string $sym, string $from): array
 {
     $s = mock_session();
+    $out = [];
+    foreach (array_keys(mock_closes($sym, $s['date'])) as $date) {
+        if ($date >= $from) {
+            array_push($out, ...mock_intraday_candles($sym, 60, $date, $date === $s['date'] ? $s['minute'] : 270));
+        }
+    }
+    return $out;
+}
+
+/** 某交易日（預設：目前交易日到目前分鐘）的分 K。 */
+function mock_intraday_candles(string $sym, int $tf, ?string $date = null, ?int $minutes = null): array
+{
+    $s = mock_session();
+    if ($date !== null) {
+        $s = ['date' => $date, 'minute' => $minutes ?? 270];
+    }
     $path = mock_path($sym, $s['date']);
     $start = (new DateTimeImmutable($s['date'] . ' 09:00', tz()))->getTimestamp();
     $out = [];

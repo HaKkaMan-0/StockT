@@ -178,6 +178,32 @@ $swapped['data'] = array_map('array_reverse', $sample['data']);
 check('欄位順序變了也能解析', twse_parse_stock_day($swapped), $rows);
 check('模擬行情時日 K 也用模擬', daily_source(), 'mock');
 
+echo "4 小時 K 與週 K\n";
+$ts = fn($s) => (new DateTimeImmutable($s, tz()))->getTimestamp();
+$bar = fn($t, $o, $h, $l, $c, $v) => ['time' => $ts($t), 'open' => $o, 'high' => $h, 'low' => $l, 'close' => $c, 'volume' => $v];
+$h60 = [
+    $bar('2026-12-10 09:00', 100, 102, 99, 101, 10), $bar('2026-12-10 10:00', 101, 103, 100, 102, 20),
+    $bar('2026-12-10 11:00', 102, 104, 98, 99, 30), $bar('2026-12-10 12:00', 99, 100, 97, 98, 40),
+    $bar('2026-12-10 13:00', 98, 99, 96, 97, 50),
+    $bar('2026-12-11 09:00', 97, 105, 97, 104, 60),
+];
+$h4 = aggregate_4h($h60);
+check('每天兩根：09:00、13:00', array_map(fn($b) => local_dt($b['time'])->format('m-d H:i'), $h4), ['12-10 09:00', '12-10 13:00', '12-11 09:00']);
+check('09:00 那根合併 4 根 60 分 K', array_intersect_key($h4[0], array_flip(['open', 'high', 'low', 'close', 'volume'])), ['open' => 100, 'high' => 104, 'low' => 97, 'close' => 98, 'volume' => 100]);
+check('13:00 那根只有收盤前 30 分鐘', [$h4[1]['open'], $h4[1]['close'], $h4[1]['volume']], [98, 97, 50]);
+$d = fn($t, $o, $h, $l, $c) => ['time' => $t, 'open' => $o, 'high' => $h, 'low' => $l, 'close' => $c, 'volume' => 1];
+$w = aggregate_weekly([
+    $d('2025-12-29', 10, 11, 9, 10.5), $d('2026-01-02', 10.5, 12, 10, 11.5),   // 跨年同一週
+    $d('2026-01-05', 11.5, 13, 11, 12), $d('2026-01-09', 12, 12.5, 8, 9),
+]);
+check('跨年的同一週合成一根', count($w), 2);
+check('週 K 時間 = 該週第一個交易日', array_column($w, 'time'), ['2025-12-29', '2026-01-05']);
+check('週 K 開高低收量', [$w[1]['open'], $w[1]['high'], $w[1]['low'], $w[1]['close'], $w[1]['volume']], [11.5, 13, 8, 9, 2]);
+$GLOBALS['MARKET_NOW'] = strtotime('2026-12-09 10:30:00 Asia/Taipei');
+$m4 = aggregate_4h(mock_hourly_history('2330', '2026-12-07'));
+check('模擬 4H：12/7、12/8 各兩根，12/9 盤中一根', count($m4), 5);
+check('模擬 4H 最後一根是今天 09:00', local_dt(end($m4)['time'])->format('Y-m-d H:i'), '2026-12-09 09:00');
+
 @unlink("$tmp/app.sqlite");
 @rmdir($tmp);
 echo $fails ? "\n{$fails} 項失敗\n" : "\n全部通過\n";

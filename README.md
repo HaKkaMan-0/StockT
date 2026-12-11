@@ -3,7 +3,7 @@
 在本機 XAMPP 上跑的台股看盤網站。Apache + PHP 做頁面與 JSON API，資料存在 SQLite，前端用原生 JavaScript 加 TradingView Lightweight Charts 畫圖。
 **全部是模擬交易，不接任何券商 API。**
 
-功能：登入、自選股（新增、刪除、拖曳排序）、日 K 與 1～60 分 K、技術指標（MA、EMA、布林、MACD、RSI、KD、ER）、即時報價與五檔、模擬下單（市價、限價、撤單）、持倉與損益、成交紀錄、交易筆記、手續費設定。
+功能：登入、自選股（新增、刪除、拖曳排序）、K 線刻度 1 分、5 分、15 分、60 分、4 小時、日、週，技術指標（MA、EMA、布林、MACD、RSI、KD、ER）、即時報價與五檔、模擬下單（市價、限價、撤單）、持倉與損益、成交紀錄、交易筆記、手續費設定。
 
 行情來源：盤中報價、五檔、分 K 用**富果 MarketData**；日 K 用**證交所盤後資料**（`daily_source` 可改成富果歷史 K 線）。
 
@@ -71,8 +71,8 @@ tests/
 | 方法與路徑 | 用途 |
 |---|---|
 | `GET api/quote.php?symbol=2330` | 最新價、漲跌、五檔；2 秒內有快取直接回，取到新價就撮合該股掛單 |
-| `GET api/candles.php?symbol=2330&timeframe=5` | 盤中分 K，timeframe 為 1、3、5、10、15、30、60 |
-| `GET api/daily.php?symbol=2330` | 日 K，先讀 `daily_candles`，超過 30 分鐘才補抓缺的部分（來源見下方「日 K 資料」） |
+| `GET api/candles.php?symbol=2330&timeframe=5` | 分 K：timeframe 為 1、5、15、60（當天盤中）或 240（近 30 天的 4 小時 K） |
+| `GET api/daily.php?symbol=2330&period=D` | 日 K，先讀 `daily_candles`，超過 30 分鐘才補抓缺的部分（來源見下方「日 K 資料」） |
 | `GET api/watchlist.php` | 自選股（附快取中的最新價，不另外打行情） |
 | `POST api/watchlist.php` | `{action: add/remove, symbol}`、`{action: reorder, symbols: [...]}` |
 | `GET api/orders.php?status=open` | 查單（open、filled、cancelled、rejected、all） |
@@ -81,6 +81,28 @@ tests/
 | `GET api/positions.php` | 持倉、現金、凍結、未實現與已實現損益、最近成交 |
 | `GET/POST api/memos.php` | 交易筆記：`create`、`update`、`delete` |
 | `GET/POST api/settings.php` | 手續費折扣與最低手續費；`reset_account` 重設模擬帳戶 |
+
+## K 線刻度
+
+只有七種：1 分、5 分、15 分、60 分、4 小時（4H）、日、週。
+
+| 刻度 | 範圍 | 來源 |
+|---|---|---|
+| 1、5、15、60 分 | 當天盤中 | 富果 `intraday/candles` |
+| 4H | 近 30 天 | 由 60 分 K 合成：富果 `historical/candles`（timeframe 60）+ 今天的盤中 60 分 K |
+| 日 | 約一年 | 證交所盤後（見下節） |
+| 週 | 約一年 | 由日 K 合成 |
+
+**4 小時 K 的切法**：台股一天只交易 09:00～13:30，共 4.5 小時。以開盤 09:00 為起點每 4 小時切一根，所以**每天兩根**：
+
+- 09:00～13:00：完整 4 小時（合併 09、10、11、12 點四根 60 分 K）
+- 13:00～13:30：收盤前 30 分鐘（就是 13 點那根 60 分 K）
+
+這跟 TradingView 對台股 240 分 K 的切法相同，好處是每根都不跨日，也不會把午盤和隔天早盤混在一起。缺點是第二根比較短，量也比較小，圖上看起來一大一小交錯。
+
+**週 K**：週一到週五合成一根（依 ISO 週），時間標在該週第一個交易日，開盤取第一天、收盤取最後一天。盤中報價會即時更新本週那根。日 K 只有一年左右，所以週 K 約 52 根，MA60 畫不出來。
+
+富果分 K 歷史可查的天數（目前抓 30 天）開工前請再核對官方文件；不夠的話改 `_market.php` 的 `H4_HISTORY_DAYS`。
 
 ## 日 K 資料
 
@@ -117,7 +139,7 @@ tests/
 | 資料 | 頻率 |
 |---|---|
 | 報價與五檔 | 交易時段每 2 秒；休市每 60 秒；頁籤隱藏時暫停 |
-| 分 K | 交易時段每 60 秒（伺服器快取 30 秒） |
+| 分 K | 交易時段每 60 秒（伺服器快取 30 秒；4H 快取 5 分鐘） |
 | 日 K | 開頁或切換時讀一次（伺服器 30 分鐘補抓一次） |
 | 帳戶、委託、自選股 | 交易時段每 10 秒；持倉估值用 15 秒內的報價 |
 
