@@ -1,8 +1,9 @@
 <?php
-// 設定頁：富果金鑰、邀請碼（第 2 步）；追蹤板塊、重設資金（第 6 步）
+// 設定頁：富果金鑰、邀請碼、追蹤板塊（最多 5 個）、重設模擬資金
 declare(strict_types=1);
 require __DIR__ . '/api/_bootstrap.php';
 require __DIR__ . '/api/_auth.php';
+require __DIR__ . '/api/_trade.php';
 
 date_default_timezone_set(config('timezone'));
 $uid = current_user_id();
@@ -32,6 +33,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     db()->prepare('UPDATE users SET fugle_key_enc = NULL WHERE id = ?')->execute([$uid]);
                     $msg = '已刪除富果金鑰' . (config('allow_mock') ? '，改用模擬行情。' : '。');
                     break;
+                case 'sectors':
+                    $codes = array_values(array_unique(array_filter(array_map('strval', (array)($_POST['sector'] ?? [])))));
+                    if (count($codes) > 5) {
+                        throw new UserError('最多追蹤 5 個板塊');
+                    }
+                    $valid = db()->query('SELECT code FROM sectors')->fetchAll(PDO::FETCH_COLUMN);
+                    foreach ($codes as $c) {
+                        if (!in_array($c, $valid, true)) {
+                            throw new UserError('未知的產業代碼');
+                        }
+                    }
+                    tx(function (PDO $pdo) use ($uid, $codes) {
+                        $pdo->prepare('DELETE FROM user_sectors WHERE user_id = ?')->execute([$uid]);
+                        $ins = $pdo->prepare('INSERT INTO user_sectors (user_id, industry_code, sort) VALUES (?, ?, ?)');
+                        foreach ($codes as $i => $c) {
+                            $ins->execute([$uid, $c, $i]);
+                        }
+                    });
+                    $msg = '已儲存追蹤板塊。';
+                    break;
+                case 'reset_account':
+                    if (($_POST['confirm'] ?? '') !== '重設') {
+                        throw new UserError('請在確認欄輸入「重設」');
+                    }
+                    reset_account($uid);
+                    $msg = '模擬帳戶已重設：委託、成交、持倉清空，現金回到 ' . number_format((int)config('initial_cash')) . ' 元。';
+                    break;
                 case 'invite':
                     $inv = create_invite($uid);
                     $msg = "新的邀請碼：{$inv['code']}（到 {$inv['expires_at']} 前有效）";
@@ -57,6 +85,11 @@ $keyErr = $st->fetch();
 $st = db()->prepare("SELECT updated_at FROM app_state WHERE key = 'worker_heartbeat'");
 $st->execute();
 $workerAlive = (int)$st->fetchColumn() >= time() - 15;
+$sectors = db()->query('SELECT code, name FROM sectors ORDER BY code')->fetchAll();
+$st = db()->prepare('SELECT industry_code FROM user_sectors WHERE user_id = ? ORDER BY sort');
+$st->execute([$uid]);
+$mySectors = $st->fetchAll(PDO::FETCH_COLUMN);
+$acct = account_row($uid);
 $csrf = csrf_token();
 $now = now_local();
 $registerUrl = 'register.php?code=';
@@ -114,6 +147,37 @@ $registerUrl = 'register.php?code=';
         <button class="btn danger small" type="submit">刪除金鑰</button>
       </form>
     <?php endif; ?>
+  </section>
+
+  <section class="panel">
+    <h2>追蹤板塊</h2>
+    <p class="muted">最多 5 個產業。板塊代表股為前一日成交值前 10 名（收盤後從證交所 STOCK_DAY_ALL 更新）。板塊模組之後加入；目前先記錄你要追蹤哪些板塊。</p>
+    <form method="post" class="sector-form">
+      <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+      <input type="hidden" name="action" value="sectors">
+      <?php for ($i = 0; $i < 5; $i++): ?>
+        <label>第 <?= $i + 1 ?> 個
+          <select name="sector[]">
+            <option value="">不追蹤</option>
+            <?php foreach ($sectors as $s): ?>
+              <option value="<?= h($s['code']) ?>" <?= ($mySectors[$i] ?? null) === $s['code'] ? 'selected' : '' ?>><?= h($s['code'] . ' ' . $s['name']) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </label>
+      <?php endfor; ?>
+      <button class="btn primary" type="submit">儲存板塊</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>模擬資金</h2>
+    <p>初始資金 <b><?= number_format((int)$acct['initial_cash']) ?></b> 元，目前現金 <b><?= number_format((int)$acct['cash']) ?></b> 元<?= $acct['reset_at'] ? '，上次重設 ' . h($acct['reset_at']) : '' ?>。</p>
+    <form method="post" class="inline-form" onsubmit="return confirm('確定重設？所有委託、成交、持倉都會清空。')">
+      <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+      <input type="hidden" name="action" value="reset_account">
+      <input name="confirm" placeholder="輸入「重設」確認" autocomplete="off" required>
+      <button class="btn danger" type="submit">重設模擬帳戶</button>
+    </form>
   </section>
 
   <section class="panel">

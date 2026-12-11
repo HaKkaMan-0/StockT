@@ -1,187 +1,147 @@
-# StockT：台股看盤與模擬下單（期末報告網站）
+# StockT：台股看盤＋模擬下單
 
-在本機 XAMPP 上跑的台股看盤網站。Apache + PHP 做頁面與 JSON API，資料存在 SQLite，前端用原生 JavaScript 加 TradingView Lightweight Charts 畫圖。
-**全部是模擬交易，不接任何券商 API。**
+在本機 XAMPP 上跑的台股看盤網站（PHP + SQLite + 原生 JavaScript），之後要給朋友用、部署到 Cloudflare。**全部是模擬交易，不接券商。**
 
-功能：登入、自選股（新增、刪除、拖曳排序）、K 線刻度 1 分、5 分、15 分、60 分、4 小時、日、週，技術指標（MA、EMA、布林、MACD、RSI、KD、ER）、即時報價與五檔、模擬下單（市價、限價、撤單）、持倉與損益、成交紀錄、交易筆記、手續費設定。
+- 邀請碼註冊，每個人用**自己的富果金鑰**（加密存在伺服器，不送到瀏覽器），行情只給自己看。
+- 常駐程式 `worker.php` 抓富果與證交所資料寫進 SQLite，瀏覽器只讀快取。看盤那檔用 WebSocket 即時推送五檔與逐筆。
+- 看盤主頁是可自訂的模組版面（電腦 12 欄、手機 4 欄），K 線用 **KLineChart**，可**多圖分割**（1／2／4 格）。
+- 模擬撮合：整股限價 ROD＋市價、零股限價、圈存、13:30 失效、手續費與證交稅。
+- 沒有富果金鑰的人用**模擬行情**（可重現的隨機走勢），方便開發與報告截圖。
 
-行情來源：盤中報價、五檔、分 K 用**富果 MarketData**；日 K 用**證交所盤後資料**（`daily_source` 可改成富果歷史 K 線）。
+架構定案與改版比對見 [`docs/migration.md`](docs/migration.md)。
 
-沒有富果金鑰也能用：程式會自動切換成**模擬行情**（依股票代號與時間產生、可重現的價格），方便開發與做報告截圖。
+## 資料夾
 
-## 資料夾對應
-
-Git 裡的結構和 XAMPP 的結構一樣：
-
-| Git | 複製到 |
-|---|---|
-| `htdocs/stock/` | `C:\xampp\htdocs\stock\` |
-| `stock_data/` | `C:\xampp\stock_data\`（放在 htdocs 外面，瀏覽器拿不到） |
+Git 的結構和 XAMPP 一樣：`htdocs/stock/` → `C:\xampp\htdocs\stock\`，`stock_data/` → `C:\xampp\stock_data\`（在 htdocs 外面，瀏覽器拿不到）。
 
 ```
 htdocs/stock/
-  index.php            看盤頁：自選股、K 線、五檔、下單面板、委託／持倉／筆記
-  login.php  logout.php
-  .htaccess            擋掉 api/_*.php、關閉目錄列表
+  index.php            看盤主頁（版面引擎 + 模組）
+  login.php  register.php（邀請碼）  logout.php  settings.php（富果金鑰、板塊、重設資金、邀請碼）
+  config/default-layout.json   預設版面（電腦、手機各一份）
   api/
-    _bootstrap.php     讀 config、開 PDO、session、CSRF、JSON 回應
-    _market.php        行情：富果 API、模擬行情、快取、每分鐘呼叫上限
-    _trade.php         撮合、手續費與證交稅、持倉、帳戶彙總
-    quote.php  candles.php  daily.php  watchlist.php
-    orders.php  positions.php  memos.php  settings.php
-  assets/js/  app.js（輪詢與畫面） chart.js（圖表包裝） indicators.js（指標）
-  assets/css/style.css
-  assets/vendor/lightweight-charts/   Lightweight Charts 4.2.0（Apache 2.0，附 LICENSE）
+    _bootstrap.php  _auth.php  _layout.php  _market.php（行情函式庫）  _trade.php（撮合）  _ws.php（WebSocket 用戶端）
+    quote.php  candles.php  watchlist.php  orders.php  positions.php  layout.php
+  assets/js/
+    api.js  store.js  poller.js  util.js  layout.js  kchart.js  trading.js  indicators.js  app.js
+    modules/  quote  orderbook  timeframe  chart  indicator  order  account  positions  orders  watchlist
+  assets/vendor/klinecharts/   KLineChart 10.1.1（Apache 2.0，附 LICENSE、NOTICE）
 stock_data/
-  schema.sql  seed.php  config.example.php
-  config.php、app.sqlite  ← 自己產生，不進 Git
-tests/
-  trade_test.php        撮合與費用測試
-  indicators.test.js    指標測試
+  schema.sql  seed.php  worker.php  config.example.php
+  config.php、app.sqlite   ← 自己產生，不進 Git
+tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺服器）
 ```
 
 ## 安裝（Windows + XAMPP）
 
-1. **複製檔案**：依上表把 `htdocs/stock` 和 `stock_data` 放到 XAMPP 底下。
-2. **開啟 PHP 擴充**：打開 `C:\xampp\php\php.ini`，確認下面三行前面**沒有分號**，改完重啟 Apache。
+1. 依上面對應把兩個資料夾放好。
+2. `C:\xampp\php\php.ini` 確認這幾行前面**沒有分號**，改完重啟 Apache：
    ```
    extension=pdo_sqlite
    extension=sqlite3
    extension=curl
+   extension=openssl
    ```
-   如果 curl 連 https 出現 SSL 憑證錯誤，在 php.ini 設 `curl.cainfo` 指到憑證檔（例如 `C:\xampp\apache\bin\curl-ca-bundle.crt`），不要關掉 SSL 驗證。
-3. **設定**：把 `stock_data\config.example.php` 複製成 `config.php`。要用真實行情就填 `fugle_api_key`；留空就是模擬行情。
-4. **建資料庫與測試帳號**：
+   curl 連 https 出現 SSL 憑證錯誤時，設 `curl.cainfo` 指到憑證檔（例如 `C:\xampp\apache\bin\curl-ca-bundle.crt`），不要關掉驗證。
+3. 建資料庫（第一次會自動建 `config.php` 與隨機 `app_key`）：
    ```
    C:\xampp\php\php.exe C:\xampp\stock_data\seed.php
    ```
-   會建立 `app.sqlite`（WAL 模式）和帳號 **demo / demo1234**，初始資金 100 萬。要再加帳號：`php.exe seed.php 帳號 密碼`。
-5. 瀏覽器開 <http://localhost/stock/>。
+   會建立帳號 **demo / demo1234** 和一組邀請碼。改版前的舊資料庫請加 `--reset` 重建；再要一組邀請碼：`seed.php invite`。
+4. **開一個命令列視窗跑 worker，一直開著**：
+   ```
+   C:\xampp\php\php.exe C:\xampp\stock_data\worker.php
+   ```
+   沒跑 worker，看盤頁會顯示「worker 沒在跑，資料不會更新」。
+5. 開 <http://localhost/stock/>，登入後到「設定」貼上富果金鑰（不貼就用模擬行情）。
 
-> 不用 XAMPP 也能快速試跑：在專案根目錄執行 `php -S 127.0.0.1:8080 -t htdocs`，開 <http://127.0.0.1:8080/stock/>。（內建伺服器不讀 `.htaccess`，但 `_*.php` 本身也會回 404。）
+> 不用 XAMPP 快速試跑：專案根目錄 `php -S 127.0.0.1:8080 -t htdocs` 加上 `php stock_data/worker.php`。
+> 晚上想測撮合：`config.php` 設 `'force_market_open' => true`（交報告前改回 false）。
 
-### 晚上想測試撮合？
+## 資料表（15 張＋3 張輔助）
 
-撮合只在週一到週五 09:00～13:30 進行。開發或錄影展示時，可以在 `config.php` 設 `'force_market_open' => true`，任何時間都當作交易時段。**交報告前記得改回 false。**
+帳號 `users`、`invite_codes`、`user_layouts`；行情 `symbols`、`sectors`、`user_sectors`、`daily_value`、`quote_cache`、`candles`；自選股 `watchlist`；模擬交易 `sim_accounts`、`orders`、`fills`、`positions`；紀錄 `trade_notes`（期末不做介面）。
+輔助：`worker_requests`（畫面上要哪些資料）、`api_calls`（每人富果呼叫計數）、`app_state`（worker 心跳等）。
 
-## API
+金額存整數元、數量一律存**股**、`quote_cache` 與 `candles` 依 `user_id` 分開（富果不允許把行情給別人）；證交所的公開日 K 存在 `user_id = 0` 共用。
 
-全部回 JSON：成功 `{"ok": true, "data": ...}`，失敗 `{"ok": false, "error": "..."}`。除了登入都要 session（未登入回 401）；POST 一律帶 header `X-CSRF-Token`（錯誤回 403），body 用 JSON。
+## worker 與富果用量
 
-| 方法與路徑 | 用途 |
-|---|---|
-| `GET api/quote.php?symbol=2330` | 最新價、漲跌、五檔；2 秒內有快取直接回，取到新價就撮合該股掛單 |
-| `GET api/candles.php?symbol=2330&timeframe=5` | 分 K：timeframe 為 1、5、15、60（當天盤中）或 240（近 30 天的 4 小時 K） |
-| `GET api/daily.php?symbol=2330&period=D` | 日 K，先讀 `daily_candles`，超過 30 分鐘才補抓缺的部分（來源見下方「日 K 資料」） |
-| `GET api/watchlist.php` | 自選股（附快取中的最新價，不另外打行情） |
-| `POST api/watchlist.php` | `{action: add/remove, symbol}`、`{action: reorder, symbols: [...]}` |
-| `GET api/orders.php?status=open` | 查單（open、filled、cancelled、rejected、all） |
-| `POST api/orders.php` | `{action: place, symbol, side, type, price, qty, note}`；`qty` 單位是**股**，須為 1000 的倍數 |
-| `POST api/orders.php` | `{action: cancel, order_id}`，退回凍結資金 |
-| `GET api/positions.php` | 持倉、現金、凍結、未實現與已實現損益、最近成交 |
-| `GET/POST api/memos.php` | 交易筆記：`create`、`update`、`delete` |
-| `GET/POST api/settings.php` | 手續費折扣與最低手續費；`reset_account` 重設模擬帳戶 |
-
-## K 線刻度
-
-只有七種：1 分、5 分、15 分、60 分、4 小時（4H）、日、週。
-
-| 刻度 | 範圍 | 來源 |
+| 資料 | 來源 | 頻率 |
 |---|---|---|
-| 1、5、15、60 分 | 當天盤中 | 富果 `intraday/candles` |
-| 4H | 近 30 天 | 由 60 分 K 合成：富果 `historical/candles`（timeframe 60）+ 今天的盤中 60 分 K |
-| 日 | 約一年 | 證交所盤後（見下節） |
-| 週 | 約一年 | 由日 K 合成 |
+| 看盤那檔五檔、逐筆 | 富果 WebSocket（books、trades，2 個訂閱） | 即時；斷線時改每 5 秒輪詢 |
+| 有掛單的股票 | 富果 `intraday/quote` | 每 60 秒，優先 |
+| K 線（1／5／15／60 分） | 富果 `intraday/candles` 1 分 K，其他刻度合成 | 畫面上有圖時每 60 秒，一檔一次 |
+| 4 小時 K | 富果 `historical/candles` 60 分 K | 6 小時一次 |
+| 自選股、持倉報價 | 富果 `intraday/quote` | 畫面上有該模組時每 60 秒 |
+| 日 K、週 K | 證交所 `STOCK_DAY`（週 K 由日 K 合成） | 30 分鐘一次，不算富果次數 |
+| 全市場收盤、成交值 | 證交所 `STOCK_DAY_ALL` | 每天 14:30 後一次 |
+| 股票清單與產業 | 富果 `intraday/tickers` | 每天離峰時段一次 |
 
-**4 小時 K 的切法**：台股一天只交易 09:00～13:30，共 4.5 小時。以開盤 09:00 為起點每 4 小時切一根，所以**每天兩根**：
+- 每人每分鐘富果 REST 上限 `fugle_rate_limit`（預設 55，免費方案 60），收到 429 暫停到下一分鐘。
+- 只抓最近 2 分鐘內畫面上有人要的資料。**多圖分割每多一格，只多一檔的 1 分 K**，同一檔不同刻度不重抓。
+- 金鑰錯誤：暫停那個人 10 分鐘，設定頁會顯示。
+- 前端：看盤那檔每 3 秒讀快取，其他 60 秒；頁籤隱藏時暫停；報價超過 2 分鐘標「資料延遲」。
 
-- 09:00～13:00：完整 4 小時（合併 09、10、11、12 點四根 60 分 K）
-- 13:00～13:30：收盤前 30 分鐘（就是 13 點那根 60 分 K）
+## K 線刻度與指標
 
-這跟 TradingView 對台股 240 分 K 的切法相同，好處是每根都不跨日，也不會把午盤和隔天早盤混在一起。缺點是第二根比較短，量也比較小，圖上看起來一大一小交錯。
+刻度：1 分、5 分、15 分、60 分（當天）、4H（近 30 天）、日、週。
+**4H 切法**：台股 09:00–13:30 只有 4.5 小時，以 09:00 為起點每 4 小時切一根 → 每天兩根（09:00–13:00、13:00–13:30），與 TradingView 台股 240 分相同。週 K 依 ISO 週合成，時間標在該週第一個交易日。
 
-**週 K**：週一到週五合成一根（依 ISO 週），時間標在該週第一個交易日，開盤取第一天、收盤取最後一天。盤中報價會即時更新本週那根。日 K 只有一年左右，所以週 K 約 52 根，MA60 畫不出來。
+指標用 KLineChart 的 `registerIndicator` 註冊，演算法來自 Pulse 插件（`indicators.js`，`tests/indicators.test.js` 逐點比對）：
+主圖 `TW_MA`（5/10/20/60）、`PULSE_EMA`（20/50）、`PULSE_BOLL`（20, 2σ）；副圖 `PULSE_MACD`（12/26/9）、`PULSE_RSI`（14，Wilder）、`TW_KD`（9/3/3）、`PULSE_ER`（20，門檻 0.25／0.45）。
 
-富果分 K 歷史可查的天數（目前抓 30 天）開工前請再核對官方文件；不夠的話改 `_market.php` 的 `H4_HISTORY_DAYS`。
+## 看盤版面
 
-## 日 K 資料
+預設 9 個模組（商品資訊列、五檔、刻度切換、K 線圖、下單區、指標副圖、帳戶資產、持倉損益、委託／成交），自選股從模組庫加入（手機預設有）。寬度 < 768px 用手機版面。
 
-`config.php` 的 `daily_source`：
+- 平常版面固定；按「編輯版面」才可拖曳標題移動、右下角調整大小、× 移除、模組庫加入，重疊的模組自動往下推；儲存／取消／重設。
+- `api/layout.php` 伺服器驗證：模組白名單、不重複、整數座標、不超出欄數、不小於最小尺寸、不重疊、最多 16 個。
+- **多圖分割**：K 線模組上方選 1／2／4 格。第 1 格是目前股票（跟刻度切換模組），其他格各自選股票與刻度；每格可加圖內副圖。設定存在版面裡（`chart.opts`）。
+- 指標副圖模組自己畫在 canvas 上，x 軸對齊 K 線第 1 格並同步捲動與十字線。
+- 點自選股、持倉或在商品資訊列輸入代號 → 換目前股票，相關模組一起換。
 
-| 值 | 來源 |
+## 模擬撮合
+
+| 項目 | 規則 |
 |---|---|
-| `auto`（預設） | 模擬行情時用模擬日 K（價格才接得起來），否則用證交所 |
-| `twse` | 證交所「個股日成交資訊」，一次抓一個月 |
-| `fugle` | 富果歷史 K 線 |
-| `mock` | 模擬 |
+| 收單 | 交易日 8:30–13:30；整股市價只在 9:00–13:25；零股 9:00–13:30 |
+| 委託 | 整股限價 ROD、市價；零股（1～999 股）只能限價；不做 IOC/FOK、改價、盤後、融資券 |
+| 檢查 | 價格在漲跌停（前收 ±10%）內、符合升降單位；買要可用現金夠（市價用漲停價估）並圈存；賣不能超過持股扣掛賣 |
+| 成交 | 市價用最佳一檔整筆成交（沒有五檔用最新價）；限價送出時穿價以對手最佳價成交，之後成交價穿過以**限價**成交；8:30–9:00 的單開盤用開盤價判斷；不做部分成交 |
+| 收盤 | 13:30 未成交 → 已失效，圈存退回；前幾天留下的單隔天清掉 |
+| 費用 | 手續費 floor(金額 × 0.1425%)，整股最低 20、零股最低 1；證交稅 floor(賣出 × 0.3%)，ETF 0.1% |
+| 帳務 | 現金、持股立即變動（不模擬 T+2）；均價含買進手續費；已實現損益由成交紀錄重算；未實現扣預估賣出費用 |
 
-證交所的注意事項：
-- 第一次開某檔股票會往回抓 13 個月，每個月之間停 0.6 秒避免被證交所擋，所以要等約 8 秒；之後只補最新的月份。
-- 只有**上市**股票。上櫃股票要用櫃買中心的資料，目前還沒做。
-- 成交股數換算成張存進 `daily_candles`。
-- 證交所網站資料只供自己使用。加值後提供給別人要跟證交所簽約，所以給朋友用時不要轉提供這些資料。
-- 換資料來源時，程式會自動清掉該股票的舊日 K 重新抓。
+撮合用**每個人自己的行情**：worker 每次更新報價、看盤那檔每筆逐筆成交都會檢查該使用者的掛單。
 
-## 模擬撮合規則
+## 安全
 
-- 時段：週一到週五 09:00～13:30（台北時間）。**不處理國定休市日**（已知限制）。
-- 市價單只能在交易時段下；限價單休市時也能掛，開盤後撮合。
-- 買單凍結「價格 × 股數 + 預估手續費」，現金不足就 rejected；市價買用當下最佳賣價估算。
-- 賣單可賣股數 = 持股 − 其他未成交賣單。不做融券、當沖。
-- 市價買以最佳賣價、市價賣以最佳買價立即成交；限價買在最佳賣價 ≤ 限價時以最佳賣價成交，限價賣反之。整筆成交，不模擬部分成交與排隊。
-- quote.php 取到新報價後，在一個 SQLite transaction（`BEGIN IMMEDIATE`）裡逐筆檢查該股所有掛單。
-- 手續費 = max(四捨五入(成交金額 × 0.1425% × 折扣), 最低手續費)，買賣都收。證交稅：賣出 0.3%，不足一元不計。
-- 平均成本含買進手續費；賣出時已實現損益 = 成交金額 − 手續費 − 證交稅 − 平均成本 × 股數。
-- 另外加的檢查：限價要符合台股升降單位、在參考價 ±10% 內；單筆最多 499 張。
-
-## 輪詢節奏與富果用量
-
-| 資料 | 頻率 |
-|---|---|
-| 報價與五檔 | 交易時段每 2 秒；休市每 60 秒；頁籤隱藏時暫停 |
-| 分 K | 交易時段每 60 秒（伺服器快取 30 秒；4H 快取 5 分鐘） |
-| 日 K | 開頁或切換時讀一次（伺服器 30 分鐘補抓一次） |
-| 帳戶、委託、自選股 | 交易時段每 10 秒；持倉估值用 15 秒內的報價 |
-
-同一檔 2 秒內不重打富果。另外伺服器記錄過去 60 秒的呼叫次數，超過 `fugle_rate_limit`（預設 55）就先回快取資料，不會超過免費方案每分鐘 60 次。
-
-## 安全做法
-
-- SQL 全部用 PDO prepared statements。
-- 密碼用 `password_hash` / `password_verify`；登入成功 `session_regenerate_id(true)`；cookie 設 HttpOnly、SameSite=Lax。
-- `user_id` 一律從 session 取。
-- 所有 POST（含登入、登出）檢查 CSRF token。
-- 前端畫面一律用 `textContent` 放資料，PHP 輸出用 `htmlspecialchars`。
-- `config.php`、`app.sqlite` 放在 htdocs 外面，也列在 `.gitignore`。
-- 下單參數在後端重新驗證（代號格式、股數、價格、升降單位）。
+PDO prepared statements；`password_hash`／`password_verify`、登入後 `session_regenerate_id`；所有 POST（含登入、登出、註冊）檢查 CSRF；user_id 一律從 session 取；畫面一律用 `textContent`；富果金鑰 AES-256-GCM 加密（`app_key` 在 web root 外的 `config.php`）；`config.php`、`app.sqlite` 不進 Git；`api/_*.php` 直接開會 404 並由 `.htaccess` 擋掉；下單參數後端重驗。
 
 ## 測試
 
 ```
-php tests/trade_test.php        # 手續費、證交稅、市價／限價成交、撤單、拒絕、損益、模擬行情
-node tests/indicators.test.js   # 各指標 + 與 Pulse 插件雛形逐點比對
+php tests/auth_test.php      # 註冊、邀請碼、金鑰加密
+php tests/market_test.php    # 時段、漲跌停、證交所解析、K 線合成、快取、呼叫上限、模擬行情
+php tests/layout_test.php    # 版面驗證、多圖分割設定
+php tests/trade_test.php     # 撮合規則（各時段、盤前開盤價、零股、ETF、失效、手算損益）
+node tests/indicators.test.js
+cd tests && npm install && cd .. && php tests/worker_test.php   # 用假富果伺服器跑真的 worker（WebSocket、優先順序、上限、金鑰錯誤）
 ```
 
-## 與 HANDOFF 的差異
+## 待實測（開發環境連不到富果與證交所）
 
-- `orders` 表多一個 `reserved` 欄位：記錄這張買單凍結了多少錢，撤單或成交時照這個數字退回，不受之後改手續費設定的影響。
-- 多了 `api/settings.php`（手續費設定、重設帳戶）、`api/_market.php`、`api/_trade.php`。
-- 模擬行情：沒有富果金鑰時自動使用。
-- `indicators.js` 的 EMA、布林、MACD、RSI、ER 搬自 Pulse 插件（`prototype-mobile.html`），原始函式放在 `tests/fixtures/pulse-prototype-indicators.js`，測試會用三組 500 根的走勢逐點比對。唯一刻意的差異：價格完全沒動時 RSI 回 50（插件回 100）。MA、KD 是台股另外加的。
-- 跟插件一樣：ER 預設 20 根，副圖固定 0～1 並畫出 0.25（盤整）／0.45（趨勢）門檻；RSI 固定 0～100；手機上下滑交給頁面捲動。門檻還沒驗證，跟插件一樣只當參考。
-- `quotes_cache`、`daily_candles` 是公開行情的共用快取，沒有 `user_id`；其他所有表都有。
-- 證交稅「不足一元不計」（無條件捨去）；手續費依 HANDOFF 四捨五入。
+- 富果：每分鐘 60 次是否所有日內 API 共用；免費方案能否訂閱 books；WebSocket 訊息格式；`/intraday/tickers` 的 `industry` 參數；歷史 60 分 K 可查天數；有沒有類股指數。
+- 證交所：`STOCK_DAY` 與 `STOCK_DAY_ALL` 用真實資料測；只有上市股票，上櫃（櫃買中心）還沒做。
+- 期末版不處理國定休市日。
 
-## 開工前要再核對
+## 還沒做
 
-- 富果端點與欄位（`intraday/quote`、`intraday/candles`、`historical/candles`），以及五檔 `size`、成交量的單位（目前畫面標示為「張」）。
-- 證交所 `STOCK_DAY` 的網址與欄位（開發環境連不到證交所，解析器是用範例資料測試的）。
-- 富果歷史 K 線一次可查的區間（目前一次抓一年）。
-
-## 還沒決定的事（HANDOFF 第 13 節）
-
-期末截止日與繳交方式、課程名稱與分組、老師指定的必做功能、TradingView 常用指標與警示、最低手續費（看券商；可在「設定」分頁調整）。日 K 已決定用證交所盤後資料。
+- 板塊模組與板塊輪詢（設定頁已可選追蹤板塊，`daily_value` 每天更新）。
+- 交易筆記介面（`trade_notes` 表留著）。
+- Cloudflare 版（Workers + D1、Durable Objects 推送）。
 
 ## 授權標示
 
-圖表使用 [TradingView Lightweight Charts™](https://www.tradingview.com/)（Apache 2.0），主圖開啟 `attributionLogo`，頁面下方附連結。行情資料來自富果 MarketData，依其使用規範：一人一個帳號，不轉售、不提供給第三人。
+圖表 [KLineChart](https://klinecharts.com/)（Apache 2.0，`assets/vendor/klinecharts/` 附 LICENSE 與 NOTICE）。行情來自富果 MarketData 與證交所；依富果規範一人一帳號、不轉售或提供給第三人；證交所網站資料只供自己使用。
