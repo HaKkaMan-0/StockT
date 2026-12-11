@@ -35,7 +35,7 @@ class WsClient
         $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'SNI_enabled' => true, 'peer_name' => $host]]);
         $sock = @stream_socket_client(($tls ? 'tls' : 'tcp') . "://$host:$port", $errno, $errstr, $this->timeout, STREAM_CLIENT_CONNECT, $ctx);
         if (!$sock) {
-            throw new RuntimeException("WebSocket 連不上 $host:$port：$errstr ($errno)");
+            throw new RuntimeException("WebSocket 連不上 {$host}:{$port}：{$errstr} ({$errno})");
         }
         stream_set_timeout($sock, $this->timeout);
 

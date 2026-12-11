@@ -125,7 +125,7 @@ $registerUrl = 'register.php?code=';
       <button class="btn" type="submit">產生邀請碼</button>
     </form>
     <?php if ($invites): ?>
-      <table class="grid">
+      <table class="grid-table plain">
         <thead><tr><th>邀請碼</th><th>狀態</th><th>期限</th></tr></thead>
         <tbody>
         <?php foreach ($invites as $i): ?>

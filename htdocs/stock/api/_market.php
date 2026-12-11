@@ -159,6 +159,19 @@ function worker_alive(): bool
     return $s !== null && $s['at'] >= now_ts() - 15;
 }
 
+/** 給前端顯示的狀態 */
+function market_status(int $uid): array
+{
+    return [
+        'market_open' => is_trading_time(),
+        'order_window' => is_order_window(),
+        'worker_alive' => worker_alive(),
+        'source' => user_source($uid),
+        'key_error' => (($e = state_get("keyerr:$uid")) && $e['at'] > now_ts() - 600) ? $e['value'] : null,
+        'now' => local_dt()->format('Y-m-d H:i:s'),
+    ];
+}
+
 // ================================================================ 使用者行情來源
 
 /** 'fugle'（有金鑰）或 'mock'（沒金鑰且允許模擬）或 null（都不行） */
@@ -435,7 +448,7 @@ function fugle_get(int $uid, string $key, string $path, array $query = []): arra
         throw new UserError('查無此股票代號');
     }
     if ($code >= 400 || !is_array($data)) {
-        throw new UserError("富果回傳錯誤（HTTP $code）");
+        throw new UserError("富果回傳錯誤（HTTP {$code}）");
     }
     return $data;
 }
@@ -561,7 +574,7 @@ function twse_daily(string $symbol, string $from, string $to): array
         }
         [$code, $d] = http_get_json(TWSE_STOCK_DAY . '?' . http_build_query(['date' => $month->format('Ymd'), 'stockNo' => $symbol, 'response' => 'json']), [], 10);
         if ($code >= 400 || !is_array($d)) {
-            throw new UserError("證交所回傳錯誤（HTTP $code），可能是請求太頻繁");
+            throw new UserError("證交所回傳錯誤（HTTP {$code}），可能是請求太頻繁");
         }
         foreach (twse_parse_stock_day($d) as $r) {
             if ($r['date'] >= $from && $r['date'] <= $to) {

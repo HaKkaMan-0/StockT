@@ -62,7 +62,7 @@ function after_quote(int $uid, string $symbol, ?float $tradePrice = null): void
         if ($q !== null) {
             $n = match_user_symbol($uid, $symbol, $q, $tradePrice);
             if ($n > 0) {
-                logmsg("使用者 $uid：$symbol 成交 $n 筆");
+                logmsg("使用者 {$uid}：{$symbol} 成交 {$n} 筆");
             }
         }
     }
@@ -497,7 +497,7 @@ function daily_tickers(array $feeds): void
         } catch (RateLimited $e) {
             break;
         } catch (UserError $e) {
-            logmsg("股票清單（產業 $code）失敗：{$e->getMessage()}");
+            logmsg("股票清單（產業 {$code}）失敗：{$e->getMessage()}");
             $p['done'][] = $code;
         }
     }

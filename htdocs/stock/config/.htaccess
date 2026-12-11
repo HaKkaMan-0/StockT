@@ -1,0 +1,4 @@
+# 預設版面是公開設定，可以讀；其他檔案不給看
+<FilesMatch "\.(php|bak)$">
+    Require all denied
+</FilesMatch>
