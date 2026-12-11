@@ -195,6 +195,110 @@ function fugle_daily(string $symbol, string $from, string $to): array
     return $out;
 }
 
+// ---------------------------------------------------------------- 證交所盤後日 K
+
+const TWSE_STOCK_DAY = 'https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY';
+
+/**
+ * 日 K 來源：'twse'（證交所盤後，預設）、'fugle'（富果歷史 K 線）、'mock'。
+ * 'auto'：模擬行情時日 K 也用模擬（價格才接得起來），否則用證交所。
+ */
+function daily_source(): string
+{
+    $src = config('daily_source') ?? 'auto';
+    if ($src === 'auto') {
+        return market_source() === 'mock' ? 'mock' : 'twse';
+    }
+    return in_array($src, ['twse', 'fugle', 'mock'], true) ? $src : 'twse';
+}
+
+/** 民國日期 "115/12/01" → "2026-12-01" */
+function roc_to_iso(string $roc): ?string
+{
+    if (!preg_match('#^(\d{2,3})/(\d{1,2})/(\d{1,2})$#', trim($roc), $m)) {
+        return null;
+    }
+    return sprintf('%04d-%02d-%02d', (int)$m[1] + 1911, (int)$m[2], (int)$m[3]);
+}
+
+/** 解析證交所 STOCK_DAY 回傳（一個月）。依欄位名稱取值，欄位順序變了也不怕。 */
+function twse_parse_stock_day(array $d): array
+{
+    if (($d['stat'] ?? '') !== 'OK' || empty($d['data'])) {
+        return [];
+    }
+    $idx = array_flip($d['fields'] ?? []);
+    foreach (['日期', '成交股數', '開盤價', '最高價', '最低價', '收盤價'] as $f) {
+        if (!isset($idx[$f])) {
+            throw new UserError("證交所資料格式改了（找不到「{$f}」欄位）");
+        }
+    }
+    $num = fn($v) => is_numeric($x = str_replace(',', '', (string)$v)) ? (float)$x : null;
+    $out = [];
+    foreach ($d['data'] as $row) {
+        $date = roc_to_iso((string)$row[$idx['日期']]);
+        $o = $num($row[$idx['開盤價']]);
+        $c = $num($row[$idx['收盤價']]);
+        if ($date === null || $o === null || $c === null) {
+            continue; // 當天沒有成交（價格是 "--"）
+        }
+        $out[] = [
+            'date' => $date,
+            'open' => $o,
+            'high' => $num($row[$idx['最高價']]) ?? max($o, $c),
+            'low' => $num($row[$idx['最低價']]) ?? min($o, $c),
+            'close' => $c,
+            'volume' => intdiv((int)$num($row[$idx['成交股數']]), 1000), // 股 → 張
+        ];
+    }
+    return $out;
+}
+
+/**
+ * 證交所個股日成交資訊，一次一個月。證交所會擋太密集的請求，所以每個月之間停 0.6 秒，
+ * 第一次最多抓 13 個月；之後只補最新月份。只有上市股票，上櫃（櫃買中心）期末版還沒做。
+ * 依證交所規定，網站資料只供自己使用，不要轉提供給別人。
+ */
+function twse_daily(string $symbol, string $from, string $to): array
+{
+    $month = new DateTimeImmutable(substr($from, 0, 7) . '-01', tz());
+    $end = new DateTimeImmutable(substr($to, 0, 7) . '-01', tz());
+    $out = [];
+    for ($i = 0; $month <= $end && $i < 13; $i++, $month = $month->modify('+1 month')) {
+        if ($i > 0) {
+            usleep(600000);
+        }
+        $url = TWSE_STOCK_DAY . '?' . http_build_query(['date' => $month->format('Ymd'), 'stockNo' => $symbol, 'response' => 'json']);
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => ['Accept: application/json'],
+            CURLOPT_CONNECTTIMEOUT => 4,
+            CURLOPT_TIMEOUT => 10,
+        ]);
+        $body = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+        if ($body === false) {
+            throw new UserError('連線證交所失敗：' . $err);
+        }
+        $d = json_decode($body, true);
+        if ($code >= 400 || !is_array($d)) {
+            throw new UserError("證交所回傳錯誤（HTTP {$code}），可能是請求太頻繁，請稍後再試");
+        }
+        foreach (twse_parse_stock_day($d) as $r) {
+            if ($r['date'] >= $from && $r['date'] <= $to) {
+                $out[] = $r;
+            }
+        }
+    }
+    if (!$out && $from < local_dt()->modify('-40 days')->format('Y-m-d')) {
+        throw new UserError('證交所查無此股票的日 K（上櫃股票要用櫃買中心資料，目前還不支援）');
+    }
+    return $out;
+}
+
 // ---------------------------------------------------------------- 對外函式
 
 /**
@@ -247,21 +351,32 @@ function get_intraday_candles(string $symbol, int $tf): array
 function get_daily(string $symbol): array
 {
     $pdo = db();
-    if (cache_get("d:$symbol", 1800) === null) {
+    $src = daily_source();
+    $meta = cache_get_any("d:$symbol");
+    if ($meta && ($meta['payload']['src'] ?? null) !== $src) {
+        // 換了資料來源（例如模擬 → 證交所）：舊資料作廢，重新抓
+        $pdo->prepare('DELETE FROM daily_candles WHERE symbol = ?')->execute([$symbol]);
+        $meta = null;
+    }
+    if (!$meta || $meta['fetched_at'] < now_ts() - 1800) {
         $st = $pdo->prepare('SELECT MAX(date) FROM daily_candles WHERE symbol = ?');
         $st->execute([$symbol]);
         $latest = $st->fetchColumn() ?: null;
         $today = local_dt()->format('Y-m-d');
         $from = $latest ?? local_dt()->modify('-365 days')->format('Y-m-d');
         try {
-            $rows = market_source() === 'fugle' ? fugle_daily($symbol, $from, $today) : mock_daily($symbol, $from, $today);
+            $rows = match ($src) {
+                'twse' => twse_daily($symbol, $from, $today),
+                'fugle' => fugle_daily($symbol, $from, $today),
+                default => mock_daily($symbol, $from, $today),
+            };
             tx(function (PDO $pdo) use ($symbol, $rows) {
                 $ins = $pdo->prepare('INSERT OR REPLACE INTO daily_candles (symbol, date, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, ?)');
                 foreach ($rows as $r) {
                     $ins->execute([$symbol, $r['date'], $r['open'], $r['high'], $r['low'], $r['close'], $r['volume']]);
                 }
             });
-            cache_put("d:$symbol", ['at' => now_ts()]);
+            cache_put("d:$symbol", ['src' => $src]);
         } catch (UserError $e) {
             if ($latest === null) {
                 throw $e;

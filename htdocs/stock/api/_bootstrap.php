@@ -25,6 +25,7 @@ function config(?string $key = null)
         $config += [
             'fugle_api_key' => '',
             'market_source' => 'auto',
+            'daily_source' => 'auto',
             'timezone' => 'Asia/Taipei',
             'initial_cash' => 1000000,
             'fugle_rate_limit' => 55,

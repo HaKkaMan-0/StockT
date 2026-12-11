@@ -10,6 +10,13 @@ return [
     //   'mock'  一定用模擬行情（不需網路，方便開發與報告截圖）
     'market_source' => 'auto',
 
+    // 日 K 來源：
+    //   'auto'  模擬行情時用模擬日 K，否則用證交所盤後資料（預設）
+    //   'twse'  證交所盤後（只有上市股票；網站資料僅供自己使用，不要轉給別人）
+    //   'fugle' 富果歷史 K 線
+    //   'mock'  模擬
+    'daily_source' => 'auto',
+
     'db_path' => __DIR__ . '/app.sqlite',
     'timezone' => 'Asia/Taipei',
     'initial_cash' => 1000000,

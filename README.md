@@ -5,6 +5,8 @@
 
 功能：登入、自選股（新增、刪除、拖曳排序）、日 K 與 1～60 分 K、技術指標（MA、EMA、布林、MACD、RSI、KD、ER）、即時報價與五檔、模擬下單（市價、限價、撤單）、持倉與損益、成交紀錄、交易筆記、手續費設定。
 
+行情來源：盤中報價、五檔、分 K 用**富果 MarketData**；日 K 用**證交所盤後資料**（`daily_source` 可改成富果歷史 K 線）。
+
 沒有富果金鑰也能用：程式會自動切換成**模擬行情**（依股票代號與時間產生、可重現的價格），方便開發與做報告截圖。
 
 ## 資料夾對應
@@ -70,7 +72,7 @@ tests/
 |---|---|
 | `GET api/quote.php?symbol=2330` | 最新價、漲跌、五檔；2 秒內有快取直接回，取到新價就撮合該股掛單 |
 | `GET api/candles.php?symbol=2330&timeframe=5` | 盤中分 K，timeframe 為 1、3、5、10、15、30、60 |
-| `GET api/daily.php?symbol=2330` | 日 K，先讀 `daily_candles`，超過 30 分鐘才補抓缺的部分 |
+| `GET api/daily.php?symbol=2330` | 日 K，先讀 `daily_candles`，超過 30 分鐘才補抓缺的部分（來源見下方「日 K 資料」） |
 | `GET api/watchlist.php` | 自選股（附快取中的最新價，不另外打行情） |
 | `POST api/watchlist.php` | `{action: add/remove, symbol}`、`{action: reorder, symbols: [...]}` |
 | `GET api/orders.php?status=open` | 查單（open、filled、cancelled、rejected、all） |
@@ -79,6 +81,24 @@ tests/
 | `GET api/positions.php` | 持倉、現金、凍結、未實現與已實現損益、最近成交 |
 | `GET/POST api/memos.php` | 交易筆記：`create`、`update`、`delete` |
 | `GET/POST api/settings.php` | 手續費折扣與最低手續費；`reset_account` 重設模擬帳戶 |
+
+## 日 K 資料
+
+`config.php` 的 `daily_source`：
+
+| 值 | 來源 |
+|---|---|
+| `auto`（預設） | 模擬行情時用模擬日 K（價格才接得起來），否則用證交所 |
+| `twse` | 證交所「個股日成交資訊」，一次抓一個月 |
+| `fugle` | 富果歷史 K 線 |
+| `mock` | 模擬 |
+
+證交所的注意事項：
+- 第一次開某檔股票會往回抓 13 個月，每個月之間停 0.6 秒避免被證交所擋，所以要等約 8 秒；之後只補最新的月份。
+- 只有**上市**股票。上櫃股票要用櫃買中心的資料，目前還沒做。
+- 成交股數換算成張存進 `daily_candles`。
+- 證交所網站資料只供自己使用。加值後提供給別人要跟證交所簽約，所以給朋友用時不要轉提供這些資料。
+- 換資料來源時，程式會自動清掉該股票的舊日 K 重新抓。
 
 ## 模擬撮合規則
 
@@ -125,17 +145,19 @@ node tests/indicators.test.js   # SMA、EMA、RSI（對照 StockCharts 範例）
 - `orders` 表多一個 `reserved` 欄位：記錄這張買單凍結了多少錢，撤單或成交時照這個數字退回，不受之後改手續費設定的影響。
 - 多了 `api/settings.php`（手續費設定、重設帳戶）、`api/_market.php`、`api/_trade.php`。
 - 模擬行情：沒有富果金鑰時自動使用。
-- `indicators.js` 是依 HANDOFF 列的參數重新寫的（Obsidian 插件原始碼不在這裡）。插件程式搬過來後，可以用 `tests/indicators.test.js` 比對兩邊結果再替換。
+- `indicators.js` 是依 HANDOFF 列的參數重新寫的（Obsidian 插件原始碼不在這裡）。請提供插件的 `HANDOFF.md`、`prototype-desktop.html`、`prototype-mobile.html`，搬過來後用 `tests/indicators.test.js` 比對兩邊結果再替換。
+- `quotes_cache`、`daily_candles` 是公開行情的共用快取，沒有 `user_id`；其他所有表都有。
 - 證交稅「不足一元不計」（無條件捨去）；手續費依 HANDOFF 四捨五入。
 
 ## 開工前要再核對
 
 - 富果端點與欄位（`intraday/quote`、`intraday/candles`、`historical/candles`），以及五檔 `size`、成交量的單位（目前畫面標示為「張」）。
+- 證交所 `STOCK_DAY` 的網址與欄位（開發環境連不到證交所，解析器是用範例資料測試的）。
 - 富果歷史 K 線一次可查的區間（目前一次抓一年）。
 
 ## 還沒決定的事（HANDOFF 第 13 節）
 
-期末截止日與繳交方式、課程名稱與分組、老師指定的必做功能、TradingView 常用指標與警示、最低手續費（看券商；可在「設定」分頁調整）、日 K 用富果還是自己累積證交所資料。
+期末截止日與繳交方式、課程名稱與分組、老師指定的必做功能、TradingView 常用指標與警示、最低手續費（看券商；可在「設定」分頁調整）。日 K 已決定用證交所盤後資料。
 
 ## 授權標示
 

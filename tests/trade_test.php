@@ -156,6 +156,28 @@ $daily = mock_daily('2330', '2026-01-01', '2026-12-09');
 check('日 K 最後一天是今天', end($daily)['date'], '2026-12-09');
 check('日 K 收盤 = 盤中走勢', end($daily)['close'], round_tick(mock_path('2330', '2026-12-09')[90]));
 
+echo "證交所日 K 解析\n";
+check('民國日期', roc_to_iso('115/12/01'), '2026-12-01');
+check('格式不對回 null', roc_to_iso('2026-12-01'), null);
+$sample = [
+    'stat' => 'OK',
+    'fields' => ['日期', '成交股數', '成交金額', '開盤價', '最高價', '最低價', '收盤價', '漲跌價差', '成交筆數'],
+    'data' => [
+        ['115/12/01', '25,123,456', '29,000,000,000', '1,160.00', '1,170.00', '1,155.00', '1,165.00', '+5.00', '45,678'],
+        ['115/12/02', '0', '0', '--', '--', '--', '--', ' 0.00', '0'],
+        ['115/12/03', '31,000,999', '36,000,000,000', '1,165.00', '1,180.00', '1,160.00', '1,175.00', '+10.00', '50,000'],
+    ],
+];
+$rows = twse_parse_stock_day($sample);
+check('沒成交的日子略過', count($rows), 2);
+check('第一筆', $rows[0], ['date' => '2026-12-01', 'open' => 1160.0, 'high' => 1170.0, 'low' => 1155.0, 'close' => 1165.0, 'volume' => 25123]);
+check('stat 不是 OK → 空陣列', twse_parse_stock_day(['stat' => '很抱歉，沒有符合條件的資料!']), []);
+$swapped = $sample;
+$swapped['fields'] = array_reverse($sample['fields']);
+$swapped['data'] = array_map('array_reverse', $sample['data']);
+check('欄位順序變了也能解析', twse_parse_stock_day($swapped), $rows);
+check('模擬行情時日 K 也用模擬', daily_source(), 'mock');
+
 @unlink("$tmp/app.sqlite");
 @rmdir($tmp);
 echo $fails ? "\n{$fails} 項失敗\n" : "\n全部通過\n";
