@@ -32,6 +32,8 @@ function config(?string $key = null)
             'force_market_open' => false,    // 只給測試：任何時間都當交易時段
             'invite_days' => 7,              // 邀請碼有效天數
             'invite_max_open' => 5,          // 每人最多同時有幾組未使用的邀請碼
+            'fugle_base' => '',              // 測試用：富果 REST 網址改指到假伺服器（平常留空）
+            'fugle_ws' => '',                // 測試用：富果 WebSocket 網址
         ];
     }
     return $key === null ? $config : ($config[$key] ?? null);

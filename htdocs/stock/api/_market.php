@@ -1,6 +1,8 @@
 <?php
-// 行情：富果 MarketData（有金鑰時）或模擬行情（沒金鑰、開發、報告截圖用）。
-// 所有外部呼叫都經過 quotes_cache 與每分鐘次數限制。
+// 行情共用函式庫：worker.php 與 API 都用這支。
+//   時間與交易時段、升降單位與漲跌停、每人快取（quote_cache、candles）、
+//   需求登記（worker_requests）、富果呼叫計數（api_calls）、富果 REST、證交所、模擬行情、K 線合成。
+// 原則：API 只讀快取；只有 worker 會去呼叫富果與證交所。
 
 declare(strict_types=1);
 
@@ -9,27 +11,29 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 
-require_once __DIR__ . '/_trade.php';
-
 const FUGLE_BASE = 'https://api.fugle.tw/marketdata/v1.0/stock';
-// K 線刻度：分 K 1、5、15、60，加上 4 小時（240）；日 K、週 K 走 daily.php
-const INTRADAY_TIMEFRAMES = [1, 5, 15, 60];
-const TF_4H = 240;
-const CANDLE_TIMEFRAMES = [1, 5, 15, 60, TF_4H];
-const H4_HISTORY_DAYS = 30; // 4 小時 K 往回抓幾天（日曆天）
+const TWSE_STOCK_DAY = 'https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY';
+const TWSE_STOCK_DAY_ALL = 'https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL';
+
+// K 線刻度：1、5、15、60 分（當天）、240 = 4 小時（近 30 天）、D 日、W 週
+const TIMEFRAMES = ['1', '5', '15', '60', '240', 'D', 'W'];
+const STORED_TIMEFRAMES = ['1', '5', '15', '60', 'D'];
+const H4_HISTORY_DAYS = 30;
+const REQUEST_TTL = 120;       // 畫面上的需求 2 分鐘沒更新就不再抓
+const STALE_AFTER = 120;       // 報價超過 2 分鐘標「資料延遲」
 
 class RateLimited extends UserError
 {
 }
 
-// ---------------------------------------------------------------- 時間
+// ================================================================ 時間
 
 function tz(): DateTimeZone
 {
     return new DateTimeZone(config('timezone'));
 }
 
-/** 現在時間（unix 秒）。測試時可設 $GLOBALS['MARKET_NOW'] 固定時間。 */
+/** 現在（unix 秒）。測試時可設 $GLOBALS['MARKET_NOW']。 */
 function now_ts(): int
 {
     return $GLOBALS['MARKET_NOW'] ?? time();
@@ -40,471 +44,43 @@ function local_dt(?int $ts = null): DateTimeImmutable
     return (new DateTimeImmutable('@' . ($ts ?? now_ts())))->setTimezone(tz());
 }
 
-/** 週一到週五 09:00–13:30（台北時間）。期末版不處理國定休市日。 */
-function is_trading_time(?int $ts = null): bool
+function is_weekday(DateTimeImmutable $d): bool
+{
+    return (int)$d->format('N') <= 5;
+}
+
+/** 平日 $from–$to（HHMM）之間。期末版不處理國定休市日。 */
+function in_session(int $from, int $to, ?int $ts = null): bool
 {
     if (config('force_market_open')) {
         return true;
     }
     $d = local_dt($ts);
-    if ((int)$d->format('N') >= 6) {
-        return false;
-    }
     $hm = (int)$d->format('Hi');
-    return $hm >= 900 && $hm <= 1330;
+    return is_weekday($d) && $hm >= $from && $hm < $to;
 }
 
-function market_source(): string
+/** 盤中 09:00–13:30：撮合、輪詢 */
+function is_trading_time(?int $ts = null): bool
 {
-    $src = config('market_source');
-    if ($src === 'auto') {
-        $key = trim((string)config('fugle_api_key'));
-        return ($key === '' || str_starts_with($key, '填')) ? 'mock' : 'fugle';
-    }
-    return $src === 'fugle' ? 'fugle' : 'mock';
+    return in_session(900, 1330, $ts);
 }
 
-// ---------------------------------------------------------------- 快取
-
-function cache_get(string $key, int $maxAge): ?array
+/** 收單 08:30–13:30 */
+function is_order_window(?int $ts = null): bool
 {
-    $st = db()->prepare('SELECT payload FROM quotes_cache WHERE symbol = ? AND fetched_at >= ?');
-    $st->execute([$key, now_ts() - $maxAge]);
-    $p = $st->fetchColumn();
-    return $p === false ? null : json_decode($p, true);
+    return in_session(830, 1330, $ts);
 }
 
-function cache_get_any(string $key): ?array
+/** 某天 HH:MM 的 unix 秒 */
+function day_ts(string $date, string $hm = '00:00'): int
 {
-    $st = db()->prepare('SELECT payload, fetched_at FROM quotes_cache WHERE symbol = ?');
-    $st->execute([$key]);
-    $row = $st->fetch();
-    return $row ? ['payload' => json_decode($row['payload'], true), 'fetched_at' => (int)$row['fetched_at']] : null;
+    return (new DateTimeImmutable("$date $hm", tz()))->getTimestamp();
 }
 
-function cache_put(string $key, $payload): void
-{
-    db()->prepare('INSERT OR REPLACE INTO quotes_cache (symbol, payload, fetched_at) VALUES (?, ?, ?)')
-        ->execute([$key, json_encode($payload, JSON_UNESCAPED_UNICODE), now_ts()]);
-}
+// ================================================================ 價格
 
-// ---------------------------------------------------------------- 富果
-
-/** 記一次呼叫；過去 60 秒已達上限就丟 RateLimited。 */
-function fugle_rate_take(): void
-{
-    tx(function () {
-        $now = now_ts();
-        $c = cache_get_any('__fugle_rate');
-        $calls = array_values(array_filter($c['payload'] ?? [], fn($t) => $t > $now - 60));
-        if (count($calls) >= (int)config('fugle_rate_limit')) {
-            throw new RateLimited('富果 API 每分鐘呼叫次數已達上限，請稍候');
-        }
-        $calls[] = $now;
-        cache_put('__fugle_rate', $calls);
-    });
-}
-
-function fugle_get(string $path, array $query = []): array
-{
-    fugle_rate_take();
-    $url = FUGLE_BASE . $path . ($query ? '?' . http_build_query($query) : '');
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_HTTPHEADER => ['X-API-KEY: ' . config('fugle_api_key'), 'Accept: application/json'],
-        CURLOPT_CONNECTTIMEOUT => 4,
-        CURLOPT_TIMEOUT => 8,
-    ]);
-    $body = curl_exec($ch);
-    $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    $err = curl_error($ch);
-    curl_close($ch);
-
-    if ($body === false) {
-        // Windows 出現 SSL 憑證錯誤時：在 php.ini 設 curl.cainfo，不要關掉驗證。
-        throw new UserError('連線富果失敗：' . $err);
-    }
-    if ($code === 401 || $code === 403) {
-        throw new UserError('富果金鑰無效或沒有這個資料的權限');
-    }
-    if ($code === 404) {
-        throw new UserError('查無此股票代號');
-    }
-    if ($code === 429) {
-        throw new RateLimited('富果回報呼叫過於頻繁，請稍候');
-    }
-    $data = json_decode($body, true);
-    if ($code >= 400 || !is_array($data)) {
-        throw new UserError("富果回傳錯誤（HTTP {$code}）");
-    }
-    return $data;
-}
-
-function fugle_quote(string $symbol): array
-{
-    $d = fugle_get('/intraday/quote/' . rawurlencode($symbol));
-    $ref = $d['referencePrice'] ?? $d['previousClose'] ?? null;
-    $last = $d['lastPrice'] ?? $d['closePrice'] ?? $ref;
-    $book = fn($rows) => array_map(fn($r) => ['price' => (float)$r['price'], 'size' => (int)($r['size'] ?? 0)], $rows ?? []);
-    $updated = isset($d['lastUpdated']) ? intdiv((int)$d['lastUpdated'], 1000000) : now_ts();
-    return [
-        'symbol' => $symbol,
-        'name' => $d['name'] ?? $symbol,
-        'last' => $last !== null ? (float)$last : null,
-        'ref' => $ref !== null ? (float)$ref : null,
-        'change' => isset($d['change']) ? (float)$d['change'] : null,
-        'change_pct' => isset($d['changePercent']) ? (float)$d['changePercent'] : null,
-        'open' => isset($d['openPrice']) ? (float)$d['openPrice'] : null,
-        'high' => isset($d['highPrice']) ? (float)$d['highPrice'] : null,
-        'low' => isset($d['lowPrice']) ? (float)$d['lowPrice'] : null,
-        'volume' => (int)($d['total']['tradeVolume'] ?? 0),
-        'bids' => $book($d['bids'] ?? []),
-        'asks' => $book($d['asks'] ?? []),
-        'time' => local_dt($updated)->format('Y-m-d H:i:s'),
-    ];
-}
-
-function fugle_intraday_candles(string $symbol, int $tf): array
-{
-    $d = fugle_get('/intraday/candles/' . rawurlencode($symbol), ['timeframe' => $tf]);
-    $out = [];
-    foreach ($d['data'] ?? [] as $c) {
-        $out[] = [
-            'time' => strtotime($c['date']),
-            'open' => (float)$c['open'], 'high' => (float)$c['high'],
-            'low' => (float)$c['low'], 'close' => (float)$c['close'],
-            'volume' => (int)($c['volume'] ?? 0),
-        ];
-    }
-    usort($out, fn($a, $b) => $a['time'] <=> $b['time']);
-    return $out;
-}
-
-/**
- * 富果歷史 60 分 K（給 4 小時 K 用）。分 K 歷史只提供近期資料，區間與欄位開工前請再核對官方文件。
- */
-function fugle_hourly_history(string $symbol, string $from, string $to): array
-{
-    $d = fugle_get('/historical/candles/' . rawurlencode($symbol), [
-        'from' => $from, 'to' => $to, 'timeframe' => 60, 'fields' => 'open,high,low,close,volume',
-    ]);
-    $out = [];
-    foreach ($d['data'] ?? [] as $c) {
-        $out[] = [
-            'time' => strtotime($c['date']),
-            'open' => (float)$c['open'], 'high' => (float)$c['high'],
-            'low' => (float)$c['low'], 'close' => (float)$c['close'],
-            'volume' => (int)($c['volume'] ?? 0),
-        ];
-    }
-    return $out;
-}
-
-/** 富果歷史日 K（免費方案一次查詢區間以一年內為準，開工前請再核對官方文件）。 */
-function fugle_daily(string $symbol, string $from, string $to): array
-{
-    $d = fugle_get('/historical/candles/' . rawurlencode($symbol), [
-        'from' => $from, 'to' => $to, 'fields' => 'open,high,low,close,volume',
-    ]);
-    $out = [];
-    foreach ($d['data'] ?? [] as $c) {
-        $out[] = [
-            'date' => substr($c['date'], 0, 10),
-            'open' => (float)$c['open'], 'high' => (float)$c['high'],
-            'low' => (float)$c['low'], 'close' => (float)$c['close'],
-            'volume' => (int)($c['volume'] ?? 0),
-        ];
-    }
-    return $out;
-}
-
-// ---------------------------------------------------------------- 證交所盤後日 K
-
-const TWSE_STOCK_DAY = 'https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY';
-
-/**
- * 日 K 來源：'twse'（證交所盤後，預設）、'fugle'（富果歷史 K 線）、'mock'。
- * 'auto'：模擬行情時日 K 也用模擬（價格才接得起來），否則用證交所。
- */
-function daily_source(): string
-{
-    $src = config('daily_source') ?? 'auto';
-    if ($src === 'auto') {
-        return market_source() === 'mock' ? 'mock' : 'twse';
-    }
-    return in_array($src, ['twse', 'fugle', 'mock'], true) ? $src : 'twse';
-}
-
-/** 民國日期 "115/12/01" → "2026-12-01" */
-function roc_to_iso(string $roc): ?string
-{
-    if (!preg_match('#^(\d{2,3})/(\d{1,2})/(\d{1,2})$#', trim($roc), $m)) {
-        return null;
-    }
-    return sprintf('%04d-%02d-%02d', (int)$m[1] + 1911, (int)$m[2], (int)$m[3]);
-}
-
-/** 解析證交所 STOCK_DAY 回傳（一個月）。依欄位名稱取值，欄位順序變了也不怕。 */
-function twse_parse_stock_day(array $d): array
-{
-    if (($d['stat'] ?? '') !== 'OK' || empty($d['data'])) {
-        return [];
-    }
-    $idx = array_flip($d['fields'] ?? []);
-    foreach (['日期', '成交股數', '開盤價', '最高價', '最低價', '收盤價'] as $f) {
-        if (!isset($idx[$f])) {
-            throw new UserError("證交所資料格式改了（找不到「{$f}」欄位）");
-        }
-    }
-    $num = fn($v) => is_numeric($x = str_replace(',', '', (string)$v)) ? (float)$x : null;
-    $out = [];
-    foreach ($d['data'] as $row) {
-        $date = roc_to_iso((string)$row[$idx['日期']]);
-        $o = $num($row[$idx['開盤價']]);
-        $c = $num($row[$idx['收盤價']]);
-        if ($date === null || $o === null || $c === null) {
-            continue; // 當天沒有成交（價格是 "--"）
-        }
-        $out[] = [
-            'date' => $date,
-            'open' => $o,
-            'high' => $num($row[$idx['最高價']]) ?? max($o, $c),
-            'low' => $num($row[$idx['最低價']]) ?? min($o, $c),
-            'close' => $c,
-            'volume' => intdiv((int)$num($row[$idx['成交股數']]), 1000), // 股 → 張
-        ];
-    }
-    return $out;
-}
-
-/**
- * 證交所個股日成交資訊，一次一個月。證交所會擋太密集的請求，所以每個月之間停 0.6 秒，
- * 第一次最多抓 13 個月；之後只補最新月份。只有上市股票，上櫃（櫃買中心）期末版還沒做。
- * 依證交所規定，網站資料只供自己使用，不要轉提供給別人。
- */
-function twse_daily(string $symbol, string $from, string $to): array
-{
-    $month = new DateTimeImmutable(substr($from, 0, 7) . '-01', tz());
-    $end = new DateTimeImmutable(substr($to, 0, 7) . '-01', tz());
-    $out = [];
-    for ($i = 0; $month <= $end && $i < 13; $i++, $month = $month->modify('+1 month')) {
-        if ($i > 0) {
-            usleep(600000);
-        }
-        $url = TWSE_STOCK_DAY . '?' . http_build_query(['date' => $month->format('Ymd'), 'stockNo' => $symbol, 'response' => 'json']);
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HTTPHEADER => ['Accept: application/json'],
-            CURLOPT_CONNECTTIMEOUT => 4,
-            CURLOPT_TIMEOUT => 10,
-        ]);
-        $body = curl_exec($ch);
-        $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        $err = curl_error($ch);
-        curl_close($ch);
-        if ($body === false) {
-            throw new UserError('連線證交所失敗：' . $err);
-        }
-        $d = json_decode($body, true);
-        if ($code >= 400 || !is_array($d)) {
-            throw new UserError("證交所回傳錯誤（HTTP {$code}），可能是請求太頻繁，請稍後再試");
-        }
-        foreach (twse_parse_stock_day($d) as $r) {
-            if ($r['date'] >= $from && $r['date'] <= $to) {
-                $out[] = $r;
-            }
-        }
-    }
-    if (!$out && $from < local_dt()->modify('-40 days')->format('Y-m-d')) {
-        throw new UserError('證交所查無此股票的日 K（上櫃股票要用櫃買中心資料，目前還不支援）');
-    }
-    return $out;
-}
-
-// ---------------------------------------------------------------- 對外函式
-
-/**
- * 最新報價與五檔。快取 $maxAge 秒內直接回（非交易時段放寬到 60 秒）；
- * 取到新價且在交易時段，就撮合這檔股票的所有掛單。
- */
-function get_quote(string $symbol, int $maxAge = 2): array
-{
-    $open = is_trading_time();
-    $ttl = $open ? $maxAge : max($maxAge, 60);
-    if (($c = cache_get($symbol, $ttl)) !== null) {
-        return $c;
-    }
-    try {
-        $q = market_source() === 'fugle' ? fugle_quote($symbol) : mock_quote($symbol);
-    } catch (RateLimited $e) {
-        $stale = cache_get_any($symbol);
-        if ($stale) {
-            return $stale['payload'] + ['stale' => true];
-        }
-        throw $e;
-    }
-    cache_put($symbol, $q);
-    if ($open && $q['last'] !== null) {
-        match_open_orders($symbol, $q);
-    }
-    return $q;
-}
-
-/** candles.php 的入口：4 小時 K 另外處理，其他是當天分 K。 */
-function get_candles(string $symbol, int $tf): array
-{
-    return $tf === TF_4H ? get_4h_candles($symbol) : get_intraday_candles($symbol, $tf);
-}
-
-/**
- * 4 小時 K：台股一天只交易 09:00–13:30（4.5 小時），以開盤 09:00 為起點每 4 小時切一根，
- * 所以每天兩根：09:00–13:00（4 小時）、13:00–13:30（收盤前 30 分鐘）。這跟 TradingView 對
- * 台股 240 分 K 的切法相同。資料來源是 60 分 K（09:00、10:00、11:00、12:00、13:00 各一根）。
- */
-function aggregate_4h(array $bars60): array
-{
-    $out = [];
-    foreach ($bars60 as $b) {
-        $d = local_dt((int)$b['time']);
-        $block = (int)$d->format('G') < 13 ? '09:00' : '13:00';
-        $t = (new DateTimeImmutable($d->format('Y-m-d') . ' ' . $block, tz()))->getTimestamp();
-        if (!isset($out[$t])) {
-            $out[$t] = ['time' => $t] + array_intersect_key($b, array_flip(['open', 'high', 'low', 'close', 'volume']));
-        } else {
-            $out[$t]['high'] = max($out[$t]['high'], $b['high']);
-            $out[$t]['low'] = min($out[$t]['low'], $b['low']);
-            $out[$t]['close'] = $b['close'];
-            $out[$t]['volume'] += $b['volume'];
-        }
-    }
-    ksort($out);
-    return array_values($out);
-}
-
-/** 週 K：由日 K 合成，一週（週一到週五）一根，時間標在該週第一個交易日。 */
-function aggregate_weekly(array $daily): array
-{
-    $out = [];
-    foreach ($daily as $b) {
-        $week = (new DateTimeImmutable($b['time'], tz()))->format('o-W');
-        if (!isset($out[$week])) {
-            $out[$week] = $b;
-        } else {
-            $out[$week]['high'] = max($out[$week]['high'], $b['high']);
-            $out[$week]['low'] = min($out[$week]['low'], $b['low']);
-            $out[$week]['close'] = $b['close'];
-            $out[$week]['volume'] += $b['volume'];
-        }
-    }
-    return array_values($out);
-}
-
-function get_4h_candles(string $symbol): array
-{
-    $key = "c:$symbol:" . TF_4H;
-    if (($c = cache_get($key, is_trading_time() ? 300 : 1800)) !== null) {
-        return $c;
-    }
-    $from = local_dt()->modify('-' . H4_HISTORY_DAYS . ' days')->format('Y-m-d');
-    $today = local_dt()->format('Y-m-d');
-    try {
-        if (market_source() === 'fugle') {
-            // 歷史 60 分 K + 今天盤中 60 分 K，同一時間以盤中為準
-            $bars = [];
-            foreach (fugle_hourly_history($symbol, $from, $today) as $b) {
-                $bars[$b['time']] = $b;
-            }
-            foreach (fugle_intraday_candles($symbol, 60) as $b) {
-                $bars[$b['time']] = $b;
-            }
-            ksort($bars);
-            $bars = array_values($bars);
-        } else {
-            $bars = mock_hourly_history($symbol, $from);
-        }
-    } catch (RateLimited $e) {
-        $stale = cache_get_any($key);
-        if ($stale) {
-            return $stale['payload'];
-        }
-        throw $e;
-    }
-    $rows = aggregate_4h($bars);
-    cache_put($key, $rows);
-    return $rows;
-}
-
-function get_intraday_candles(string $symbol, int $tf): array
-{
-    $key = "c:$symbol:$tf";
-    if (($c = cache_get($key, is_trading_time() ? 30 : 600)) !== null) {
-        return $c;
-    }
-    try {
-        $rows = market_source() === 'fugle' ? fugle_intraday_candles($symbol, $tf) : mock_intraday_candles($symbol, $tf);
-    } catch (RateLimited $e) {
-        $stale = cache_get_any($key);
-        if ($stale) {
-            return $stale['payload'];
-        }
-        throw $e;
-    }
-    cache_put($key, $rows);
-    return $rows;
-}
-
-/** 日 K：先讀 daily_candles，超過 30 分鐘沒更新才去抓缺的部分並寫回。 */
-function get_daily(string $symbol): array
-{
-    $pdo = db();
-    $src = daily_source();
-    $meta = cache_get_any("d:$symbol");
-    if ($meta && ($meta['payload']['src'] ?? null) !== $src) {
-        // 換了資料來源（例如模擬 → 證交所）：舊資料作廢，重新抓
-        $pdo->prepare('DELETE FROM daily_candles WHERE symbol = ?')->execute([$symbol]);
-        $meta = null;
-    }
-    if (!$meta || $meta['fetched_at'] < now_ts() - 1800) {
-        $st = $pdo->prepare('SELECT MAX(date) FROM daily_candles WHERE symbol = ?');
-        $st->execute([$symbol]);
-        $latest = $st->fetchColumn() ?: null;
-        $today = local_dt()->format('Y-m-d');
-        $from = $latest ?? local_dt()->modify('-365 days')->format('Y-m-d');
-        try {
-            $rows = match ($src) {
-                'twse' => twse_daily($symbol, $from, $today),
-                'fugle' => fugle_daily($symbol, $from, $today),
-                default => mock_daily($symbol, $from, $today),
-            };
-            tx(function (PDO $pdo) use ($symbol, $rows) {
-                $ins = $pdo->prepare('INSERT OR REPLACE INTO daily_candles (symbol, date, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, ?)');
-                foreach ($rows as $r) {
-                    $ins->execute([$symbol, $r['date'], $r['open'], $r['high'], $r['low'], $r['close'], $r['volume']]);
-                }
-            });
-            cache_put("d:$symbol", ['src' => $src]);
-        } catch (UserError $e) {
-            if ($latest === null) {
-                throw $e;
-            }
-            // 已有舊資料：抓不到就先用舊的
-        }
-    }
-    $st = $pdo->prepare('SELECT date, open, high, low, close, volume FROM daily_candles WHERE symbol = ? ORDER BY date');
-    $st->execute([$symbol]);
-    return array_map(fn($r) => [
-        'time' => $r['date'],
-        'open' => (float)$r['open'], 'high' => (float)$r['high'],
-        'low' => (float)$r['low'], 'close' => (float)$r['close'],
-        'volume' => (int)$r['volume'],
-    ], $st->fetchAll());
-}
-
-// ---------------------------------------------------------------- 價格工具
-
-/** 台股升降單位。 */
+/** 台股升降單位 */
 function tick_size(float $p): float
 {
     if ($p < 10) return 0.01;
@@ -526,16 +102,520 @@ function on_tick(float $p): bool
     return abs(round_tick($p) - $p) < 1e-6;
 }
 
-// ---------------------------------------------------------------- 模擬行情
-// 以股票代號與日期當種子產生「可重現」的隨機走勢：同一時間重新整理看到的價格一樣，
-// 歷史日 K 不會每次都變。今天的日 K 收盤會跟盤中走勢接在一起。
+/** 漲停價：前收 × 1.1，往下取到升降單位 */
+function limit_up(float $prevClose): float
+{
+    $p = $prevClose * 1.1;
+    $t = tick_size($p);
+    $v = round(floor($p / $t + 1e-9) * $t, 2);
+    // 跨級距時（例如 9.99 → 10.99），用較低級距的單位再取一次
+    return on_tick($v) ? $v : round(floor($v / tick_size($v) + 1e-9) * tick_size($v), 2);
+}
+
+/** 跌停價：前收 × 0.9，往上取到升降單位 */
+function limit_down(float $prevClose): float
+{
+    $p = $prevClose * 0.9;
+    $t = tick_size($p);
+    return round(ceil($p / $t - 1e-9) * $t, 2);
+}
+
+/** ETF：證交稅 0.1%。台股 ETF 代號以 00 開頭；symbols.type 有標就以它為準。 */
+function is_etf(string $symbol): bool
+{
+    $st = db()->prepare('SELECT type FROM symbols WHERE symbol = ?');
+    $st->execute([$symbol]);
+    $type = $st->fetchColumn();
+    return $type ? $type === 'ETF' : str_starts_with($symbol, '00');
+}
+
+function symbol_name(string $symbol): ?string
+{
+    $st = db()->prepare('SELECT name FROM symbols WHERE symbol = ?');
+    $st->execute([$symbol]);
+    return $st->fetchColumn() ?: null;
+}
+
+// ================================================================ app_state
+
+function state_get(string $key): ?array
+{
+    $st = db()->prepare('SELECT value, updated_at FROM app_state WHERE key = ?');
+    $st->execute([$key]);
+    $r = $st->fetch();
+    return $r ? ['value' => $r['value'], 'at' => (int)$r['updated_at']] : null;
+}
+
+function state_set(string $key, string $value): void
+{
+    db()->prepare('INSERT OR REPLACE INTO app_state (key, value, updated_at) VALUES (?, ?, ?)')
+        ->execute([$key, $value, now_ts()]);
+}
+
+/** worker 最近 15 秒內有心跳 */
+function worker_alive(): bool
+{
+    $s = state_get('worker_heartbeat');
+    return $s !== null && $s['at'] >= now_ts() - 15;
+}
+
+// ================================================================ 使用者行情來源
+
+/** 'fugle'（有金鑰）或 'mock'（沒金鑰且允許模擬）或 null（都不行） */
+function user_source(int $uid): ?string
+{
+    $st = db()->prepare('SELECT fugle_key_enc FROM users WHERE id = ?');
+    $st->execute([$uid]);
+    $enc = $st->fetchColumn();
+    if ($enc) {
+        return 'fugle';
+    }
+    return config('allow_mock') ? 'mock' : null;
+}
+
+/** 日 K 存在哪個 user_id：證交所資料共用（0），模擬行情各自存 */
+function daily_owner(int $uid): int
+{
+    $src = config('daily_source');
+    if ($src === 'twse') return 0;
+    if ($src === 'mock') return $uid;
+    return user_source($uid) === 'fugle' ? 0 : $uid;
+}
+
+// ================================================================ 需求登記
+
+/** 瀏覽器要了什麼資料。kind = focus / quote / candles */
+function request_data(int $uid, string $kind, string $symbol, string $tf = ''): void
+{
+    db()->prepare('INSERT OR REPLACE INTO worker_requests (user_id, kind, symbol, timeframe, requested_at) VALUES (?, ?, ?, ?, ?)')
+        ->execute([$uid, $kind, $symbol, $tf, now_ts()]);
+}
+
+function active_requests(int $uid): array
+{
+    $st = db()->prepare('SELECT kind, symbol, timeframe, requested_at FROM worker_requests WHERE user_id = ? AND requested_at >= ? ORDER BY requested_at DESC');
+    $st->execute([$uid, now_ts() - REQUEST_TTL]);
+    return $st->fetchAll();
+}
+
+// ================================================================ 富果呼叫計數（每人每分鐘）
+
+function rate_used(int $uid): int
+{
+    $st = db()->prepare('SELECT COUNT(*) FROM api_calls WHERE user_id = ? AND ts > ?');
+    $st->execute([$uid, now_ts() - 60]);
+    return (int)$st->fetchColumn();
+}
+
+/** 記一次呼叫；滿了或被富果暫停就丟 RateLimited */
+function rate_take(int $uid): void
+{
+    tx(function (PDO $pdo) use ($uid) {
+        $pause = state_get("pause:$uid");
+        if ($pause && (int)$pause['value'] > now_ts()) {
+            throw new RateLimited('富果暫停中（收到 429），下一分鐘再試');
+        }
+        $pdo->prepare('DELETE FROM api_calls WHERE user_id = ? AND ts <= ?')->execute([$uid, now_ts() - 120]);
+        if (rate_used($uid) >= (int)config('fugle_rate_limit')) {
+            throw new RateLimited('富果每分鐘呼叫次數已達上限');
+        }
+        $pdo->prepare('INSERT INTO api_calls (user_id, ts) VALUES (?, ?)')->execute([$uid, now_ts()]);
+    });
+}
+
+// ================================================================ 快取：報價
+
+/** 寫入報價快取。$q 是正規化後的報價（見 fugle_quote）；只覆寫有給的欄位。 */
+function write_quote(int $uid, string $symbol, array $q, string $source): void
+{
+    $cols = ['price', 'change', 'change_pct', 'open', 'high', 'low', 'prev_close', 'volume', 'bids', 'asks'];
+    $old = read_quote_row($uid, $symbol) ?? [];
+    $row = [];
+    foreach ($cols as $c) {
+        $v = array_key_exists($c, $q) ? $q[$c] : ($old[$c] ?? null);
+        $row[$c] = in_array($c, ['bids', 'asks'], true) && is_array($v) ? json_encode($v) : $v;
+    }
+    // 有新價格與前收就重算漲跌
+    if ($row['price'] !== null && $row['prev_close']) {
+        $row['change'] = round((float)$row['price'] - (float)$row['prev_close'], 2);
+        $row['change_pct'] = round($row['change'] / (float)$row['prev_close'] * 100, 2);
+    }
+    db()->prepare('INSERT OR REPLACE INTO quote_cache (user_id, symbol, price, change, change_pct, open, high, low, prev_close, volume, bids, asks, source, fetched_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        ->execute([$uid, $symbol, $row['price'], $row['change'], $row['change_pct'], $row['open'], $row['high'], $row['low'],
+            $row['prev_close'], $row['volume'], $row['bids'], $row['asks'], $source, now_ts()]);
+    if (!empty($q['name'])) {
+        db()->prepare("INSERT OR IGNORE INTO symbols (symbol, name, market, updated_at) VALUES (?, ?, 'TSE', ?)")
+            ->execute([$symbol, $q['name'], now_local()]);
+    }
+}
+
+function read_quote_row(int $uid, string $symbol): ?array
+{
+    $st = db()->prepare('SELECT * FROM quote_cache WHERE user_id = ? AND symbol = ?');
+    $st->execute([$uid, $symbol]);
+    return $st->fetch() ?: null;
+}
+
+/** 給 API 與撮合用的報價（bids/asks 已解碼，附名稱、漲跌停、是否延遲） */
+function read_quote(int $uid, string $symbol): ?array
+{
+    $r = read_quote_row($uid, $symbol);
+    if (!$r) {
+        return null;
+    }
+    $prev = $r['prev_close'] !== null ? (float)$r['prev_close'] : null;
+    $age = now_ts() - (int)$r['fetched_at'];
+    return [
+        'symbol' => $symbol,
+        'name' => symbol_name($symbol) ?? $symbol,
+        'price' => $r['price'] !== null ? (float)$r['price'] : null,
+        'change' => $r['change'] !== null ? (float)$r['change'] : null,
+        'change_pct' => $r['change_pct'] !== null ? (float)$r['change_pct'] : null,
+        'open' => $r['open'] !== null ? (float)$r['open'] : null,
+        'high' => $r['high'] !== null ? (float)$r['high'] : null,
+        'low' => $r['low'] !== null ? (float)$r['low'] : null,
+        'prev_close' => $prev,
+        'limit_up' => $prev ? limit_up($prev) : null,
+        'limit_down' => $prev ? limit_down($prev) : null,
+        'volume' => $r['volume'] !== null ? (int)$r['volume'] : null,
+        'bids' => json_decode($r['bids'] ?? '[]', true) ?: [],
+        'asks' => json_decode($r['asks'] ?? '[]', true) ?: [],
+        'source' => $r['source'],
+        'fetched_at' => (int)$r['fetched_at'],
+        'updated' => local_dt((int)$r['fetched_at'])->format('H:i:s'),
+        'stale' => $age > STALE_AFTER,
+    ];
+}
+
+// ================================================================ 快取：K 線
+
+/** bars: [{time(秒), open, high, low, close, volume}] */
+function write_candles(int $uid, string $symbol, string $tf, array $bars): void
+{
+    if (!$bars) {
+        return;
+    }
+    tx(function (PDO $pdo) use ($uid, $symbol, $tf, $bars) {
+        $ins = $pdo->prepare('INSERT OR REPLACE INTO candles (user_id, symbol, timeframe, ts, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        foreach ($bars as $b) {
+            $ins->execute([$uid, $symbol, $tf, (int)$b['time'], $b['open'], $b['high'], $b['low'], $b['close'], (int)($b['volume'] ?? 0)]);
+        }
+    });
+}
+
+function stored_candles(int $uid, string $symbol, string $tf, int $fromTs = 0): array
+{
+    $st = db()->prepare('SELECT ts AS time, open, high, low, close, volume FROM candles WHERE user_id = ? AND symbol = ? AND timeframe = ? AND ts >= ? ORDER BY ts');
+    $st->execute([$uid, $symbol, $tf, $fromTs]);
+    return array_map(fn($r) => [
+        'time' => (int)$r['time'], 'open' => (float)$r['open'], 'high' => (float)$r['high'],
+        'low' => (float)$r['low'], 'close' => (float)$r['close'], 'volume' => (int)$r['volume'],
+    ], $st->fetchAll());
+}
+
+function latest_candle_ts(int $uid, string $symbol, string $tf): ?int
+{
+    $st = db()->prepare('SELECT MAX(ts) FROM candles WHERE user_id = ? AND symbol = ? AND timeframe = ?');
+    $st->execute([$uid, $symbol, $tf]);
+    $v = $st->fetchColumn();
+    return $v === null || $v === false ? null : (int)$v;
+}
+
+/**
+ * 給圖表用的 K 線：分 K 只回最近一個交易日；4H 由 60 分 K 合成近 30 天；週 K 由日 K 合成。
+ * 回傳 KLineChart 格式：timestamp 毫秒。
+ */
+function read_candles(int $uid, string $symbol, string $tf): array
+{
+    if (in_array($tf, ['1', '5', '15', '60'], true)) {
+        $last = latest_candle_ts($uid, $symbol, $tf);
+        $bars = $last === null ? [] : stored_candles($uid, $symbol, $tf, day_ts(local_dt($last)->format('Y-m-d')));
+    } elseif ($tf === '240') {
+        $from = day_ts(local_dt()->modify('-' . H4_HISTORY_DAYS . ' days')->format('Y-m-d'));
+        $bars = aggregate_4h(stored_candles($uid, $symbol, '60', $from));
+    } else {
+        $daily = stored_candles(daily_owner($uid), $symbol, 'D');
+        $bars = $tf === 'W' ? aggregate_weekly($daily) : $daily;
+    }
+    return array_map(fn($b) => ['timestamp' => $b['time'] * 1000] + array_diff_key($b, ['time' => 0]), $bars);
+}
+
+// ================================================================ K 線合成
+
+/** 1 分 K → N 分 K，以每天 09:00 為起點 */
+function aggregate_minutes(array $bars1, int $minutes): array
+{
+    if ($minutes === 1) {
+        return $bars1;
+    }
+    $out = [];
+    foreach ($bars1 as $b) {
+        $open = day_ts(local_dt($b['time'])->format('Y-m-d'), '09:00');
+        $slot = $open + intdiv($b['time'] - $open, $minutes * 60) * $minutes * 60;
+        $out[$slot] = merge_bar($out[$slot] ?? null, $b, $slot);
+    }
+    return array_values($out);
+}
+
+/**
+ * 4 小時 K：台股一天只交易 09:00–13:30（4.5 小時），以 09:00 為起點每 4 小時切一根，
+ * 所以每天兩根：09:00–13:00、13:00–13:30。跟 TradingView 台股 240 分 K 的切法相同。
+ */
+function aggregate_4h(array $bars60): array
+{
+    $out = [];
+    foreach ($bars60 as $b) {
+        $d = local_dt((int)$b['time']);
+        $t = day_ts($d->format('Y-m-d'), (int)$d->format('G') < 13 ? '09:00' : '13:00');
+        $out[$t] = merge_bar($out[$t] ?? null, $b, $t);
+    }
+    ksort($out);
+    return array_values($out);
+}
+
+/** 週 K：一週一根（ISO 週），時間標在該週第一個交易日 */
+function aggregate_weekly(array $daily): array
+{
+    $out = [];
+    foreach ($daily as $b) {
+        $week = local_dt((int)$b['time'])->format('o-W');
+        $out[$week] = merge_bar($out[$week] ?? null, $b, isset($out[$week]) ? $out[$week]['time'] : (int)$b['time']);
+    }
+    return array_values($out);
+}
+
+function merge_bar(?array $acc, array $b, int $time): array
+{
+    if ($acc === null) {
+        return ['time' => $time, 'open' => $b['open'], 'high' => $b['high'], 'low' => $b['low'], 'close' => $b['close'], 'volume' => $b['volume'] ?? 0];
+    }
+    $acc['high'] = max($acc['high'], $b['high']);
+    $acc['low'] = min($acc['low'], $b['low']);
+    $acc['close'] = $b['close'];
+    $acc['volume'] += $b['volume'] ?? 0;
+    return $acc;
+}
+
+// ================================================================ 富果 REST（只有 worker 呼叫）
+
+function http_get_json(string $url, array $headers = [], int $timeout = 8): array
+{
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => array_merge(['Accept: application/json'], $headers),
+        CURLOPT_CONNECTTIMEOUT => 4,
+        CURLOPT_TIMEOUT => $timeout,
+    ]);
+    $body = curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    if ($body === false) {
+        // Windows 出現 SSL 憑證錯誤：在 php.ini 設 curl.cainfo，不要關掉驗證
+        throw new UserError("連線失敗：$err");
+    }
+    return [$code, json_decode($body, true)];
+}
+
+function fugle_get(int $uid, string $key, string $path, array $query = []): array
+{
+    rate_take($uid);
+    [$code, $data] = http_get_json((config('fugle_base') ?: FUGLE_BASE) . $path . ($query ? '?' . http_build_query($query) : ''), ['X-API-KEY: ' . $key]);
+    if ($code === 429) {
+        // 暫停到下一分鐘
+        state_set("pause:$uid", (string)((intdiv(now_ts(), 60) + 1) * 60));
+        throw new RateLimited('富果回報呼叫過於頻繁（429），暫停到下一分鐘');
+    }
+    if ($code === 401 || $code === 403) {
+        throw new UserError('富果金鑰無效或沒有這個資料的權限');
+    }
+    if ($code === 404) {
+        throw new UserError('查無此股票代號');
+    }
+    if ($code >= 400 || !is_array($data)) {
+        throw new UserError("富果回傳錯誤（HTTP $code）");
+    }
+    return $data;
+}
+
+function book_rows(?array $rows): array
+{
+    return array_map(fn($r) => ['price' => (float)$r['price'], 'size' => (int)($r['size'] ?? 0)], $rows ?? []);
+}
+
+/** 正規化報價：price、prev_close、open、high、low、volume（張）、bids、asks、name */
+function fugle_quote(int $uid, string $key, string $symbol): array
+{
+    $d = fugle_get($uid, $key, '/intraday/quote/' . rawurlencode($symbol));
+    $prev = $d['previousClose'] ?? $d['referencePrice'] ?? null;
+    $price = $d['lastPrice'] ?? $d['closePrice'] ?? null;
+    return [
+        'name' => $d['name'] ?? null,
+        'price' => $price !== null ? (float)$price : null,
+        'prev_close' => $prev !== null ? (float)$prev : null,
+        'open' => isset($d['openPrice']) ? (float)$d['openPrice'] : null,
+        'high' => isset($d['highPrice']) ? (float)$d['highPrice'] : null,
+        'low' => isset($d['lowPrice']) ? (float)$d['lowPrice'] : null,
+        'volume' => (int)($d['total']['tradeVolume'] ?? 0),
+        'bids' => book_rows($d['bids'] ?? []),
+        'asks' => book_rows($d['asks'] ?? []),
+    ];
+}
+
+function parse_fugle_candles(array $d): array
+{
+    $out = [];
+    foreach ($d['data'] ?? [] as $c) {
+        $out[] = [
+            'time' => strtotime($c['date']),
+            'open' => (float)$c['open'], 'high' => (float)$c['high'],
+            'low' => (float)$c['low'], 'close' => (float)$c['close'],
+            'volume' => (int)($c['volume'] ?? 0),
+        ];
+    }
+    usort($out, fn($a, $b) => $a['time'] <=> $b['time']);
+    return $out;
+}
+
+/** 當天 1 分 K（5、15、60 分由它合成，一檔一分鐘只花一次呼叫） */
+function fugle_intraday_1m(int $uid, string $key, string $symbol): array
+{
+    return parse_fugle_candles(fugle_get($uid, $key, '/intraday/candles/' . rawurlencode($symbol), ['timeframe' => 1]));
+}
+
+/** 歷史 60 分 K（4H 用）。可查天數待實測。 */
+function fugle_hourly_history(int $uid, string $key, string $symbol, string $from, string $to): array
+{
+    return parse_fugle_candles(fugle_get($uid, $key, '/historical/candles/' . rawurlencode($symbol), [
+        'from' => $from, 'to' => $to, 'timeframe' => 60, 'fields' => 'open,high,low,close,volume',
+    ]));
+}
+
+/** 某產業的股票清單：/intraday/tickers?type=EQUITY&industry=代碼（參數待實測） */
+function fugle_tickers(int $uid, string $key, string $industry): array
+{
+    $d = fugle_get($uid, $key, '/intraday/tickers', ['type' => 'EQUITY', 'industry' => $industry]);
+    return array_map(fn($r) => ['symbol' => $r['symbol'], 'name' => $r['name'] ?? $r['symbol']], $d['data'] ?? []);
+}
+
+// ================================================================ 證交所（公開資料，不算富果次數）
+
+/** 民國日期 "115/12/01" 或 "1151201" → "2026-12-01" */
+function roc_to_iso(string $roc): ?string
+{
+    $roc = trim($roc);
+    if (preg_match('#^(\d{2,3})/(\d{1,2})/(\d{1,2})$#', $roc, $m) || preg_match('#^(\d{3})(\d{2})(\d{2})$#', $roc, $m)) {
+        return sprintf('%04d-%02d-%02d', (int)$m[1] + 1911, (int)$m[2], (int)$m[3]);
+    }
+    return null;
+}
+
+function num_or_null($v): ?float
+{
+    $x = str_replace(',', '', trim((string)$v));
+    return is_numeric($x) ? (float)$x : null;
+}
+
+/** 證交所 STOCK_DAY（一個月）→ [{date, open, high, low, close, volume(張)}]。依欄位名稱取值。 */
+function twse_parse_stock_day(array $d): array
+{
+    if (($d['stat'] ?? '') !== 'OK' || empty($d['data'])) {
+        return [];
+    }
+    $idx = array_flip($d['fields'] ?? []);
+    foreach (['日期', '成交股數', '開盤價', '最高價', '最低價', '收盤價'] as $f) {
+        if (!isset($idx[$f])) {
+            throw new UserError("證交所資料格式改了（找不到「{$f}」欄位）");
+        }
+    }
+    $out = [];
+    foreach ($d['data'] as $row) {
+        $date = roc_to_iso((string)$row[$idx['日期']]);
+        $o = num_or_null($row[$idx['開盤價']]);
+        $c = num_or_null($row[$idx['收盤價']]);
+        if ($date === null || $o === null || $c === null) {
+            continue; // 沒有成交（"--"）
+        }
+        $out[] = [
+            'date' => $date, 'open' => $o,
+            'high' => num_or_null($row[$idx['最高價']]) ?? max($o, $c),
+            'low' => num_or_null($row[$idx['最低價']]) ?? min($o, $c),
+            'close' => $c,
+            'volume' => intdiv((int)num_or_null($row[$idx['成交股數']]), 1000),
+        ];
+    }
+    return $out;
+}
+
+/** 證交所個股日 K，一次一個月，月與月之間停 0.6 秒（證交所會擋太密集的請求）。只有上市股票。 */
+function twse_daily(string $symbol, string $from, string $to): array
+{
+    $month = new DateTimeImmutable(substr($from, 0, 7) . '-01', tz());
+    $end = new DateTimeImmutable(substr($to, 0, 7) . '-01', tz());
+    $out = [];
+    for ($i = 0; $month <= $end && $i < 13; $i++, $month = $month->modify('+1 month')) {
+        if ($i > 0) {
+            usleep(600000);
+        }
+        [$code, $d] = http_get_json(TWSE_STOCK_DAY . '?' . http_build_query(['date' => $month->format('Ymd'), 'stockNo' => $symbol, 'response' => 'json']), [], 10);
+        if ($code >= 400 || !is_array($d)) {
+            throw new UserError("證交所回傳錯誤（HTTP $code），可能是請求太頻繁");
+        }
+        foreach (twse_parse_stock_day($d) as $r) {
+            if ($r['date'] >= $from && $r['date'] <= $to) {
+                $out[] = $r;
+            }
+        }
+    }
+    return $out;
+}
+
+/**
+ * 證交所 OpenAPI STOCK_DAY_ALL：最近一個交易日全部上市股票。
+ * 回傳 [{date, symbol, name, open, high, low, close, volume(張), trade_value}]。欄位名稱待實測。
+ */
+function twse_parse_stock_day_all(array $rows, string $fallbackDate): array
+{
+    $out = [];
+    foreach ($rows as $r) {
+        $close = num_or_null($r['ClosingPrice'] ?? null);
+        if (!isset($r['Code']) || $close === null) {
+            continue;
+        }
+        $date = isset($r['Date']) ? (roc_to_iso((string)$r['Date']) ?? $fallbackDate) : $fallbackDate;
+        $open = num_or_null($r['OpeningPrice'] ?? null) ?? $close;
+        $out[] = [
+            'date' => $date,
+            'symbol' => (string)$r['Code'],
+            'name' => (string)($r['Name'] ?? $r['Code']),
+            'open' => $open,
+            'high' => num_or_null($r['HighestPrice'] ?? null) ?? max($open, $close),
+            'low' => num_or_null($r['LowestPrice'] ?? null) ?? min($open, $close),
+            'close' => $close,
+            'volume' => intdiv((int)num_or_null($r['TradeVolume'] ?? 0), 1000),
+            'trade_value' => (int)num_or_null($r['TradeValue'] ?? 0),
+        ];
+    }
+    return $out;
+}
+
+/** 日 K 的 time：當天 00:00 台北時間 */
+function daily_rows_to_bars(array $rows): array
+{
+    return array_map(fn($r) => ['time' => day_ts($r['date'])] + array_intersect_key($r, array_flip(['open', 'high', 'low', 'close', 'volume'])), $rows);
+}
+
+// ================================================================ 模擬行情
+// 以股票代號與日期當種子產生「可重現」的走勢：同一時間看到的價格一樣，歷史不會變。
 
 const MOCK_EPOCH = '2025-01-02';
 const MOCK_STOCKS = [
     '2330' => ['台積電', 1000], '2317' => ['鴻海', 200], '2454' => ['聯發科', 1300],
     '2308' => ['台達電', 600], '2412' => ['中華電', 125], '2881' => ['富邦金', 90],
-    '2882' => ['國泰金', 65], '2603' => ['長榮', 190], '0050' => ['元大台灣50', 190],
-    '0056' => ['元大高股息', 36], '00878' => ['國泰永續高股息', 21],
+    '2882' => ['國泰金', 65], '2603' => ['長榮', 190], '2002' => ['中鋼', 22],
+    '0050' => ['元大台灣50', 190], '0056' => ['元大高股息', 36], '00878' => ['國泰永續高股息', 21],
 ];
 
 function mock_u(string $k): float
@@ -550,13 +630,10 @@ function mock_g(string $k): float
 
 function mock_info(string $sym): array
 {
-    if (isset(MOCK_STOCKS[$sym])) {
-        return MOCK_STOCKS[$sym];
-    }
-    return ["模擬{$sym}", 15 + crc32($sym) % 600];
+    return MOCK_STOCKS[$sym] ?? ["模擬{$sym}", 15 + crc32($sym) % 600];
 }
 
-/** 從 MOCK_EPOCH 到 $upto 每個平日的收盤價（date => close）。 */
+/** MOCK_EPOCH 到 $upto 每個平日的收盤價（date => close） */
 function mock_closes(string $sym, string $upto): array
 {
     static $memo = [];
@@ -569,7 +646,7 @@ function mock_closes(string $sym, string $upto): array
     $d = new DateTimeImmutable(MOCK_EPOCH, tz());
     $end = new DateTimeImmutable($upto, tz());
     while ($d <= $end) {
-        if ((int)$d->format('N') <= 5) {
+        if (is_weekday($d)) {
             $ds = $d->format('Y-m-d');
             $cum = $cum * 0.99 + 0.016 * mock_g("$sym:d:$ds") + 0.0004;
             $out[$ds] = round_tick($base * exp($cum));
@@ -579,17 +656,16 @@ function mock_closes(string $sym, string $upto): array
     return $memo[$sym] = $out;
 }
 
-/** 目前要顯示的交易日與分鐘（0~270，09:00 起算）。 */
+/** 目前的交易日與分鐘（0～270，09:00 起算） */
 function mock_session(): array
 {
     $now = local_dt();
-    $weekday = (int)$now->format('N') <= 5;
     $mins = intdiv($now->getTimestamp() - $now->setTime(9, 0)->getTimestamp(), 60);
-    if ($weekday && ($mins >= 0 || config('force_market_open'))) {
+    if (is_weekday($now) && ($mins >= 0 || config('force_market_open'))) {
         return ['date' => $now->format('Y-m-d'), 'minute' => max(0, min(270, $mins))];
     }
     $d = $now->modify('-1 day');
-    while ((int)$d->format('N') > 5) {
+    while (!is_weekday($d)) {
         $d = $d->modify('-1 day');
     }
     return ['date' => $d->format('Y-m-d'), 'minute' => 270];
@@ -603,7 +679,7 @@ function mock_prev_close(string $sym, string $date): float
     return $i > 0 ? $closes[$keys[$i - 1]] : $closes[$keys[0]];
 }
 
-/** 某交易日每分鐘價格 p[0..270]：從開盤以布朗橋走到當天收盤。 */
+/** 某交易日每分鐘價格 p[0..270]：從開盤以布朗橋走到當天收盤 */
 function mock_path(string $sym, string $date): array
 {
     static $memo = [];
@@ -619,100 +695,83 @@ function mock_path(string $sym, string $date): array
     $p = [];
     for ($m = 0; $m <= 270; $m++) {
         $t = $m / 270;
-        $bridge = $w[$m] - $t * $w[270];
-        $p[$m] = exp(log($open) + $t * (log($close) - log($open)) + 0.02 * $bridge);
+        $p[$m] = exp(log($open) + $t * (log($close) - log($open)) + 0.02 * ($w[$m] - $t * $w[270]));
     }
     return $memo["$sym:$date"] = $p;
 }
 
 function mock_quote(string $sym): array
 {
-    [$name] = mock_info($sym);
     $s = mock_session();
     $path = mock_path($sym, $s['date']);
     $m = $s['minute'];
     $last = $path[$m];
     if (is_trading_time()) {
-        $last *= 1 + 0.0015 * mock_g("$sym:j:" . intdiv(now_ts(), 2));
+        $last *= 1 + 0.0015 * mock_g("$sym:j:" . intdiv(now_ts(), 3));
     }
     $last = round_tick($last);
     $seen = array_slice($path, 0, $m + 1);
     $seen[] = $last;
-    $ref = mock_prev_close($sym, $s['date']);
     $t = tick_size($last);
     $bids = $asks = [];
+    $bucket = intdiv(now_ts(), 3);
     for ($i = 0; $i < 5; $i++) {
-        $bids[] = ['price' => round($last - $i * $t, 2), 'size' => 1 + (int)(mock_u("$sym:b$i:" . intdiv(now_ts(), 2)) * 300)];
-        $asks[] = ['price' => round($last + ($i + 1) * $t, 2), 'size' => 1 + (int)(mock_u("$sym:a$i:" . intdiv(now_ts(), 2)) * 300)];
+        $bids[] = ['price' => round($last - $i * $t, 2), 'size' => 1 + (int)(mock_u("$sym:b$i:$bucket") * 300)];
+        $asks[] = ['price' => round($last + ($i + 1) * $t, 2), 'size' => 1 + (int)(mock_u("$sym:a$i:$bucket") * 300)];
     }
     $vol = 0;
     for ($k = 1; $k <= $m; $k++) {
         $vol += 10 + (int)(mock_u("$sym:v:{$s['date']}:$k") * 400);
     }
     return [
-        'symbol' => $sym,
-        'name' => $name,
-        'last' => $last,
-        'ref' => $ref,
-        'change' => round($last - $ref, 2),
-        'change_pct' => round(($last - $ref) / $ref * 100, 2),
+        'name' => symbol_name($sym) ?? mock_info($sym)[0],
+        'price' => $last,
+        'prev_close' => mock_prev_close($sym, $s['date']),
         'open' => round_tick($path[0]),
         'high' => round_tick(max($seen)),
         'low' => round_tick(min($seen)),
         'volume' => $vol,
         'bids' => $bids,
         'asks' => $asks,
-        'time' => $s['date'] . ' ' . (new DateTimeImmutable($s['date'] . ' 09:00', tz()))->modify("+$m minutes")->format('H:i:s'),
     ];
 }
 
-/** 從 $from 到目前交易日，每天的 60 分 K。 */
+/** 某交易日（預設目前交易日到目前分鐘）的 1 分 K */
+function mock_intraday_1m(string $sym, ?string $date = null, ?int $minutes = null): array
+{
+    $s = $date === null ? mock_session() : ['date' => $date, 'minute' => $minutes ?? 270];
+    $path = mock_path($sym, $s['date']);
+    $start = day_ts($s['date'], '09:00');
+    $out = [];
+    for ($k = 1; $k <= $s['minute']; $k++) {
+        $o = $path[$k - 1];
+        $c = $path[$k];
+        $out[] = [
+            'time' => $start + ($k - 1) * 60,
+            'open' => round_tick($o),
+            'high' => round_tick(max($o, $c) * (1 + abs(0.0008 * mock_g("$sym:h:{$s['date']}:$k")))),
+            'low' => round_tick(min($o, $c) * (1 - abs(0.0008 * mock_g("$sym:l:{$s['date']}:$k")))),
+            'close' => round_tick($c),
+            'volume' => 10 + (int)(mock_u("$sym:v:{$s['date']}:$k") * 400),
+        ];
+    }
+    return $out;
+}
+
+/** $from 到目前交易日，每天的 60 分 K（4H 用） */
 function mock_hourly_history(string $sym, string $from): array
 {
     $s = mock_session();
     $out = [];
     foreach (array_keys(mock_closes($sym, $s['date'])) as $date) {
         if ($date >= $from) {
-            array_push($out, ...mock_intraday_candles($sym, 60, $date, $date === $s['date'] ? $s['minute'] : 270));
+            array_push($out, ...aggregate_minutes(mock_intraday_1m($sym, $date, $date === $s['date'] ? $s['minute'] : 270), 60));
         }
     }
     return $out;
 }
 
-/** 某交易日（預設：目前交易日到目前分鐘）的分 K。 */
-function mock_intraday_candles(string $sym, int $tf, ?string $date = null, ?int $minutes = null): array
-{
-    $s = mock_session();
-    if ($date !== null) {
-        $s = ['date' => $date, 'minute' => $minutes ?? 270];
-    }
-    $path = mock_path($sym, $s['date']);
-    $start = (new DateTimeImmutable($s['date'] . ' 09:00', tz()))->getTimestamp();
-    $out = [];
-    for ($k = 1; $k <= $s['minute']; $k++) {
-        $o = $path[$k - 1];
-        $c = $path[$k];
-        $hi = max($o, $c) * (1 + abs(0.0008 * mock_g("$sym:h:{$s['date']}:$k")));
-        $lo = min($o, $c) * (1 - abs(0.0008 * mock_g("$sym:l:{$s['date']}:$k")));
-        $vol = 10 + (int)(mock_u("$sym:v:{$s['date']}:$k") * 400);
-        $slot = intdiv($k - 1, $tf);
-        if (!isset($out[$slot])) {
-            $out[$slot] = ['time' => $start + $slot * $tf * 60, 'open' => $o, 'high' => $hi, 'low' => $lo, 'close' => $c, 'volume' => $vol];
-        } else {
-            $out[$slot]['high'] = max($out[$slot]['high'], $hi);
-            $out[$slot]['low'] = min($out[$slot]['low'], $lo);
-            $out[$slot]['close'] = $c;
-            $out[$slot]['volume'] += $vol;
-        }
-    }
-    foreach ($out as &$c) {
-        foreach (['open', 'high', 'low', 'close'] as $f) {
-            $c[$f] = round_tick($c[$f]);
-        }
-    }
-    return array_values($out);
-}
-
+/** 模擬日 K（date 列），今天那根跟盤中走勢接起來 */
 function mock_daily(string $sym, string $from, string $to): array
 {
     $s = mock_session();
@@ -725,19 +784,14 @@ function mock_daily(string $sym, string $from, string $to): array
             continue;
         }
         if ($date === $s['date']) {
-            // 進行中的交易日：用盤中走勢到目前分鐘
             $path = array_slice(mock_path($sym, $date), 0, $s['minute'] + 1);
-            $out[] = [
-                'date' => $date, 'open' => round_tick($path[0]), 'high' => round_tick(max($path)),
-                'low' => round_tick(min($path)), 'close' => round_tick(end($path)),
-                'volume' => 10 * (1 + $s['minute']) * 20,
-            ];
+            $out[] = ['date' => $date, 'open' => round_tick($path[0]), 'high' => round_tick(max($path)),
+                'low' => round_tick(min($path)), 'close' => round_tick(end($path)), 'volume' => 200 * (1 + $s['minute'])];
             break;
         }
         $o = round_tick(($prev ?? $close) * (1 + 0.004 * mock_g("$sym:o:$date")));
         $out[] = [
-            'date' => $date,
-            'open' => $o,
+            'date' => $date, 'open' => $o,
             'high' => round_tick(max($o, $close) * (1 + abs(0.006 * mock_g("$sym:dh:$date")))),
             'low' => round_tick(min($o, $close) * (1 - abs(0.006 * mock_g("$sym:dl:$date")))),
             'close' => $close,

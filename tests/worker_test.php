@@ -1,0 +1,61 @@
+<?php
+// worker 整合測試：啟動假富果伺服器（tests/fake_fugle.js），跑真的 worker.php 幾秒，再檢查快取。
+//   cd tests && npm install   （第一次，裝 ws）
+//   php tests/worker_test.php
+declare(strict_types=1);
+require __DIR__ . '/_setup.php';
+require __DIR__ . '/../htdocs/stock/api/_market.php';
+
+if (!is_dir(__DIR__ . '/node_modules/ws')) {
+    echo "略過：先在 tests/ 執行 npm install\n";
+    exit(0);
+}
+$dir = $GLOBALS['TEST_DIR'];
+$cfg = file_get_contents("$dir/config.php");
+file_put_contents("$dir/config.php", str_replace("'force_market_open' => false", "'force_market_open' => true, 'fugle_base' => 'http://127.0.0.1:9002', 'fugle_ws' => 'ws://127.0.0.1:9001', 'fugle_rate_limit' => 5", $cfg));
+
+$server = proc_open(['node', __DIR__ . '/fake_fugle.js'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+$ready = fgets($pipes[1]);
+check('假富果伺服器啟動', trim((string)$ready), 'fake fugle ready');
+
+$pdo = db();
+$pdo->exec("INSERT INTO users (id, username, password_hash, created_at) VALUES (1, 'mock', 'x', 'x'), (2, 'fugle', 'x', 'x'), (3, 'badkey', 'x', 'x')");
+$pdo->prepare('UPDATE users SET fugle_key_enc = ? WHERE id = 2')->execute([encrypt_secret('GOODKEY0123456789')]);
+$pdo->prepare('UPDATE users SET fugle_key_enc = ? WHERE id = 3')->execute([encrypt_secret('WRONGKEY000000000')]);
+foreach ([[1, 'focus', '2330', ''], [1, 'candles', '2330', '5'], [1, 'candles', '2330', 'D'],
+          [2, 'focus', '2330', ''], [2, 'candles', '2330', '1'], [2, 'candles', '2330', '240'],
+          [2, 'quote', '2317', ''], [2, 'quote', '2454', ''], [2, 'quote', '2603', ''], [2, 'quote', '0050', ''],
+          [3, 'focus', '2330', '']] as [$u, $k, $s, $t]) {
+    request_data($u, $k, $s, $t);
+}
+
+$out = shell_exec('STOCK_DATA_DIR=' . escapeshellarg($dir) . ' php ' . escapeshellarg(__DIR__ . '/../stock_data/worker.php') . ' --seconds=4 2>&1');
+proc_terminate($server);
+$GLOBALS['MARKET_NOW'] = time();
+
+echo "模擬行情使用者\n";
+$q = read_quote(1, '2330');
+check('有報價、來源 mock', [$q !== null, $q['source'] ?? null], [true, 'mock']);
+check('5 分 K', count(read_candles(1, '2330', '5')) > 0, true);
+check('日 K（模擬，存自己）', count(read_candles(1, '2330', 'D')) > 200, true);
+check('沒呼叫富果', rate_used(1), 0);
+
+echo "富果使用者\n";
+check('WebSocket 連線並訂閱', str_contains($out, '使用者 2：WebSocket 已連線'), true);
+$q = read_quote(2, '2330');
+check('前收來自 REST', $q['prev_close'], 990.0);
+check('價格被推送更新（REST 是 1000）', $q['price'] > 1000, true);
+check('五檔來自推送（size 11）', $q['bids'][0]['size'], 11);
+check('1 分 K 20 根', count(read_candles(2, '2330', '1')), 20);
+check('4H：歷史 3 天 × 2 根 + 今天', count(read_candles(2, '2330', '240')) >= 6, true);
+check('每分鐘上限 5 次', rate_used(2), 5);
+check('上限內優先：看盤那檔與 K 線先抓（3 次），自選股只輪到 2 檔', count(array_filter(['2317', '2454', '2603', '0050'], fn($s) => read_quote(2, $s) !== null)), 2);
+
+echo "金鑰錯誤的使用者\n";
+check('記錄金鑰無效', str_contains(state_get('keyerr:3')['value'] ?? '', '金鑰無效'), true);
+check('沒有報價', read_quote(3, '2330'), null);
+
+echo "worker 心跳\n";
+check('心跳寫入', state_get('worker_heartbeat') !== null, true);
+
+finish();

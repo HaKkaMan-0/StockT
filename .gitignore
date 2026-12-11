@@ -6,3 +6,8 @@ stock_data/*.sqlite-*
 .DS_Store
 Thumbs.db
 node_modules/
+
+# 測試用套件、worker 鎖檔
+tests/node_modules/
+tests/package-lock.json
+stock_data/worker.lock

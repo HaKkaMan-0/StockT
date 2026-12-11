@@ -25,6 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         throw new UserError('富果金鑰格式不對（請從富果開發者頁面整串複製）');
                     }
                     db()->prepare('UPDATE users SET fugle_key_enc = ? WHERE id = ?')->execute([encrypt_secret($key), $uid]);
+                    db()->prepare('DELETE FROM app_state WHERE key = ?')->execute(["keyerr:$uid"]);
                     $msg = '已儲存富果金鑰。worker 下一輪起改用真實行情。';
                     break;
                 case 'delete_key':
@@ -50,6 +51,12 @@ $user = $st->fetch();
 $plainKey = decrypt_secret($user['fugle_key_enc']);
 $keyHint = $plainKey === null ? null : '••••' . substr($plainKey, -4);
 $invites = list_invites($uid);
+$st = db()->prepare('SELECT value, updated_at FROM app_state WHERE key = ?');
+$st->execute(["keyerr:$uid"]);
+$keyErr = $st->fetch();
+$st = db()->prepare("SELECT updated_at FROM app_state WHERE key = 'worker_heartbeat'");
+$st->execute();
+$workerAlive = (int)$st->fetchColumn() >= time() - 15;
 $csrf = csrf_token();
 $now = now_local();
 $registerUrl = 'register.php?code=';
@@ -87,6 +94,12 @@ $registerUrl = 'register.php?code=';
       金鑰加密後存在伺服器，不會送到瀏覽器。到
       <a href="https://developer.fugle.tw/" target="_blank" rel="noopener">富果開發者平台</a> 申請「行情 API」免費方案。
     </p>
+    <?php if ($keyHint !== null && $keyErr): ?>
+      <div class="alert"><?= h($keyErr['value']) ?>（<?= h(date('m-d H:i', (int)$keyErr['updated_at'])) ?>）。請確認金鑰後重新儲存。</div>
+    <?php endif; ?>
+    <?php if (!$workerAlive): ?>
+      <div class="alert">行情程式 worker.php 沒有在跑，看盤頁不會更新。請在命令列執行 <code>C:\xampp\php\php.exe C:\xampp\stock_data\worker.php</code>。</div>
+    <?php endif; ?>
     <p>目前：<?= $keyHint === null ? '<b>未設定</b>' . (config('allow_mock') ? '（使用模擬行情）' : '') : '已設定 <code>' . h($keyHint) . '</code>' ?></p>
     <form method="post" class="inline-form">
       <input type="hidden" name="csrf" value="<?= h($csrf) ?>">

@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "description": "只有 worker 整合測試需要：假富果伺服器用的 ws 套件",
+  "dependencies": { "ws": "^8.18.0" }
+}
