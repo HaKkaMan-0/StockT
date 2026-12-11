@@ -147,7 +147,8 @@ function decrypt_secret(?string $enc): ?string
 /** 台北時間的現在（SQLite 的 CURRENT_TIMESTAMP 是 UTC，所以寫入時間一律由 PHP 給）。 */
 function now_local(): string
 {
-    return (new DateTimeImmutable('now', new DateTimeZone(config('timezone'))))->format('Y-m-d H:i:s');
+    // 測試時可設 $GLOBALS['MARKET_NOW'] 固定時間（與 _market.php 的 now_ts() 一致）
+    return (new DateTimeImmutable('@' . ($GLOBALS['MARKET_NOW'] ?? time())))->setTimezone(new DateTimeZone(config('timezone')))->format('Y-m-d H:i:s');
 }
 
 function h($s): string

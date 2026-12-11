@@ -399,22 +399,18 @@ function refresh_twse_daily(string $symbol): void
     }
 }
 
-/** 每天收盤後一次：13:30 未成交 → 失效（第 5 步 _trade.php 定義 expire_orders） */
+/** 每分鐘：委託失效（13:30 後今天全部未成交；其他時間清前幾天留下的） */
 function daily_expire(): void
 {
-    $d = local_dt();
-    if (!is_weekday($d) || (int)$d->format('Hi') < 1330 || config('force_market_open')) {
+    static $last = 0;
+    if (time() - $last < 60 || !function_exists('expire_orders')) {
         return;
     }
-    $today = $d->format('Y-m-d');
-    if ((state_get('expired_date')['value'] ?? '') === $today) {
-        return;
+    $last = time();
+    $n = expire_orders();
+    if ($n > 0) {
+        logmsg("{$n} 筆未成交委託已失效");
     }
-    if (function_exists('expire_orders')) {
-        $n = expire_orders();
-        logmsg("收盤：$n 筆未成交委託已失效");
-    }
-    state_set('expired_date', $today);
 }
 
 /** 每天 14:30 後一次：證交所 STOCK_DAY_ALL → daily_value、symbols 名稱、已追蹤股票的日 K */

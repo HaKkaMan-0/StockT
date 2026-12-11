@@ -60,8 +60,9 @@ $v = '20261212'; // 靜態檔版本，改版時更新避免瀏覽器快取舊檔
 <script src="assets/js/store.js?v=<?= $v ?>"></script>
 <script src="assets/js/poller.js?v=<?= $v ?>"></script>
 <script src="assets/js/kchart.js?v=<?= $v ?>"></script>
+<script src="assets/js/trading.js?v=<?= $v ?>"></script>
 <script src="assets/js/layout.js?v=<?= $v ?>"></script>
-<?php foreach (['quote', 'orderbook', 'timeframe', 'chart', 'indicator', 'watchlist', 'pending'] as $m): ?>
+<?php foreach (['quote', 'orderbook', 'timeframe', 'chart', 'indicator', 'watchlist', 'order', 'account', 'positions', 'orders'] as $m): ?>
 <script src="assets/js/modules/<?= $m ?>.js?v=<?= $v ?>"></script>
 <?php endforeach; ?>
 <script src="assets/js/app.js?v=<?= $v ?>"></script>

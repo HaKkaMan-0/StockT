@@ -192,3 +192,39 @@ code { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
   .top-actions { margin-left: 0; }
   .q-badges { margin-left: 0; }
 }
+
+/* ---------------------------------------------------------------- 下單區 */
+.order-form { padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
+.order-top { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; white-space: nowrap; }
+.order-head { overflow: hidden; text-overflow: ellipsis; }
+.order-seg { display: flex; flex: 1; }
+.order-seg button { flex: 1; padding: 3px 4px; }
+.order-seg button.b.active { background: var(--up); color: #fff; }
+.order-seg button.s.active { background: var(--down); color: #fff; }
+.order-seg button:disabled { opacity: .35; cursor: not-allowed; }
+.order-row { display: flex; gap: 5px; flex-wrap: wrap; }
+.order-row > * { flex: 1; min-width: 90px; }
+.order-form label { margin: 0; }
+.stepper { display: flex; align-items: stretch; }
+.stepper input { padding: 3px 6px; }
+.stepper .unit.pre { border: 1px solid var(--line); border-right: 0; border-radius: var(--radius) 0 0 var(--radius); }
+.stepper .unit.pre + button { border-radius: 0; }
+.stepper input { border-radius: 0; text-align: center; min-width: 0; }
+.stepper button { width: 32px; flex-shrink: 0; background: var(--panel-2); border: 1px solid var(--line); cursor: pointer; }
+.stepper button:first-child { border-radius: var(--radius) 0 0 var(--radius); border-right: 0; }
+.stepper button:last-child { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; }
+.stepper .unit { display: flex; align-items: center; padding: 0 6px; background: var(--panel-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.order-quick { display: flex; gap: 3px; }
+.order-quick .btn { flex: 1; padding: 2px 4px; }
+.order-est { min-height: 2.2em; color: var(--muted); line-height: 1.1; }
+.order-submit { padding: 6px; font-size: 15px; }
+.order-form .msg { font-size: 12px; min-height: 1em; }
+
+/* ---------------------------------------------------------------- 帳戶 */
+.acct { padding: 8px 12px; }
+.acct-equity { display: flex; flex-direction: column; margin-bottom: 6px; }
+.acct-equity b { font-size: 22px; }
+.acct-row { display: flex; justify-content: space-between; padding: 2px 0; font-size: 13px; }
+.pad-x { padding: 6px 8px; }
+.grid-table tr.click { cursor: pointer; }
+.grid-table tr.click:hover td { background: var(--panel-2); }
