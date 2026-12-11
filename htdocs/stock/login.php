@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/api/_bootstrap.php';
+require __DIR__ . '/api/_auth.php';
 
 date_default_timezone_set(config('timezone'));
 start_session();
@@ -22,10 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $st->execute([$username]);
         $user = $st->fetch();
         if ($user && password_verify($password, $user['password_hash'])) {
-            session_regenerate_id(true);
-            $_SESSION['uid'] = (int)$user['id'];
-            $_SESSION['username'] = $username;
-            $_SESSION['csrf'] = bin2hex(random_bytes(32));
+            login_user((int)$user['id'], $username);
             header('Location: index.php');
             exit;
         }
@@ -57,6 +55,7 @@ $csrf = csrf_token();
   </label>
   <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
   <button type="submit" class="btn primary">登入</button>
+  <p class="muted tiny center">有邀請碼？<a href="register.php">註冊帳號</a></p>
 </form>
 </body>
 </html>

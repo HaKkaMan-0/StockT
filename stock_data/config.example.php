@@ -1,29 +1,26 @@
 <?php
-// 複製成 config.php 再修改。config.php 已列在 .gitignore，不會進 Git。
+// 由 seed.php 自動複製成 config.php 並填好 app_key。config.php 已列在 .gitignore，不會進 Git。
 return [
-    // 富果 MarketData 金鑰。只在伺服器端使用，不要提交到 Git。
-    'fugle_api_key' => '',
+    // 加密每個人富果金鑰用的金鑰（base64 的 32 bytes）。弄丟了，大家要重新輸入富果金鑰。
+    'app_key' => '',
 
-    // 行情來源：
-    //   'auto'  有金鑰就用富果，沒有就用模擬行情（預設）
-    //   'fugle' 一定用富果
-    //   'mock'  一定用模擬行情（不需網路，方便開發與報告截圖）
-    'market_source' => 'auto',
+    // 沒填富果金鑰的使用者是否改用模擬行情（開發、報告截圖用）
+    'allow_mock' => true,
 
-    // 日 K 來源：
-    //   'auto'  模擬行情時用模擬日 K，否則用證交所盤後資料（預設）
-    //   'twse'  證交所盤後（只有上市股票；網站資料僅供自己使用，不要轉給別人）
-    //   'fugle' 富果歷史 K 線
-    //   'mock'  模擬
+    // 日 K 來源：auto（有富果金鑰的人用證交所盤後資料，模擬行情用模擬日 K）/ twse / mock
     'daily_source' => 'auto',
 
     'db_path' => __DIR__ . '/app.sqlite',
     'timezone' => 'Asia/Taipei',
     'initial_cash' => 1000000,
 
-    // 每分鐘最多呼叫富果幾次（免費方案上限 60，留一點餘裕）
+    // 每人每分鐘最多呼叫富果 REST 幾次（免費方案上限 60，留一點餘裕）
     'fugle_rate_limit' => 55,
 
-    // 只給測試與展示用：true 時不管時間都當作交易時段，可以在晚上測試撮合。
+    // 邀請碼：有效天數、每人最多同時有幾組未使用的
+    'invite_days' => 7,
+    'invite_max_open' => 5,
+
+    // 只給測試與展示用：true 時不管時間都當作交易時段。交報告前改回 false。
     'force_market_open' => false,
 ];

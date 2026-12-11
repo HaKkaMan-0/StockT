@@ -1,54 +1,135 @@
--- 台股看盤與模擬下單：SQLite schema
--- 數量一律以「股」存（1 張 = 1000 股），金額以新台幣「元」存整數。
--- 建庫：php stock_data/seed.php（會套用本檔並設定 WAL）
+-- 看盤＋模擬下單：SQLite schema（12/12 定案架構）
+-- 金額：整數元；價格：REAL；數量：一律存「股」（1 張 = 1000 股）；
+-- 時間：ISO 文字（台北時間），K 線與快取時間用 unix 秒（方便比較）。
+-- 建庫：php stock_data/seed.php
 
 PRAGMA foreign_keys = ON;
+
+-- ---------------------------------------------------------------- 帳號
 
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY,
   username TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  fugle_key_enc TEXT,                              -- AES-256-GCM，解密金鑰在 web root 外的 config.php
+  invited_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS settings (
-  user_id INTEGER PRIMARY KEY REFERENCES users(id),
-  fee_rate REAL NOT NULL DEFAULT 0.001425,
-  fee_discount REAL NOT NULL DEFAULT 1.0,
-  fee_min INTEGER NOT NULL DEFAULT 20
+CREATE TABLE IF NOT EXISTS invite_codes (
+  code TEXT PRIMARY KEY,
+  created_by INTEGER REFERENCES users(id),         -- NULL = seed.php 產生
+  used_by INTEGER REFERENCES users(id),
+  used_at TEXT,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS user_layouts (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  device TEXT NOT NULL CHECK (device IN ('desktop', 'mobile')),
+  layout TEXT NOT NULL,                            -- JSON：[{id,x,y,w,h,(opts)}]
+  schema_version INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, device)
+);
+
+-- ---------------------------------------------------------------- 行情
+
+CREATE TABLE IF NOT EXISTS symbols (
+  symbol TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  market TEXT NOT NULL CHECK (market IN ('TSE', 'OTC')),
+  industry_code TEXT NOT NULL DEFAULT '00',        -- 01…38，00 = 無產業
+  type TEXT NOT NULL DEFAULT 'EQUITY',             -- EQUITY / ETF / …
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_symbols_industry ON symbols(industry_code);
+
+CREATE TABLE IF NOT EXISTS sectors (
+  code TEXT PRIMARY KEY,
+  name TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_sectors (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  industry_code TEXT NOT NULL,
+  sort INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, industry_code)
+);
+
+CREATE TABLE IF NOT EXISTS daily_value (
+  date TEXT NOT NULL,
+  symbol TEXT NOT NULL,
+  trade_value INTEGER NOT NULL,
+  close REAL,
+  PRIMARY KEY (date, symbol)
+);
+
+-- 每人分開：富果不允許把行情提供給別人
+CREATE TABLE IF NOT EXISTS quote_cache (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  symbol TEXT NOT NULL,
+  price REAL,
+  change REAL,
+  change_pct REAL,
+  open REAL,
+  high REAL,
+  low REAL,
+  prev_close REAL,
+  volume INTEGER,                                  -- 張
+  bids TEXT,                                       -- JSON [{price,size}]，size 單位：張
+  asks TEXT,
+  source TEXT NOT NULL DEFAULT 'fugle',            -- fugle / mock
+  fetched_at INTEGER NOT NULL,                     -- unix 秒
+  PRIMARY KEY (user_id, symbol)
+);
+
+-- timeframe：1 / 5 / 15 / 60 / D；4H 與週 K 由程式合成。
+-- user_id = 0：證交所盤後日 K（公開資料，大家共用）。
+CREATE TABLE IF NOT EXISTS candles (
+  user_id INTEGER NOT NULL,
+  symbol TEXT NOT NULL,
+  timeframe TEXT NOT NULL CHECK (timeframe IN ('1', '5', '15', '60', 'D')),
+  ts INTEGER NOT NULL,                             -- K 棒開始時間（unix 秒）；日 K 為當天 00:00 台北時間
+  open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL,
+  volume INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, symbol, timeframe, ts)
+);
+
+-- ---------------------------------------------------------------- 自選股
 
 CREATE TABLE IF NOT EXISTS watchlist (
-  id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id),
   symbol TEXT NOT NULL,
   sort INTEGER NOT NULL DEFAULT 0,
-  UNIQUE (user_id, symbol)
+  added_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, symbol)
 );
 
-CREATE TABLE IF NOT EXISTS accounts (
+-- ---------------------------------------------------------------- 模擬交易
+
+CREATE TABLE IF NOT EXISTS sim_accounts (
   user_id INTEGER PRIMARY KEY REFERENCES users(id),
   initial_cash INTEGER NOT NULL,
-  cash INTEGER NOT NULL,
-  reserved INTEGER NOT NULL DEFAULT 0
+  cash INTEGER NOT NULL,                           -- 含圈存；可用 = cash − 未成交買單圈存
+  reset_at TEXT
 );
 
--- 與 HANDOFF 的差異：多一個 reserved 欄位，記錄這張買單凍結了多少錢，
--- 撤單或成交時照這個數字退回，不受之後手續費設定變更影響。
+-- status 與定案的差異：多一個 EXPIRED（13:30 未成交自動失效），和使用者撤單 CANCELLED 分開
 CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id),
   symbol TEXT NOT NULL,
-  side TEXT NOT NULL CHECK (side IN ('buy','sell')),
-  type TEXT NOT NULL CHECK (type IN ('market','limit')),
-  price REAL,
-  qty INTEGER NOT NULL,
-  reserved INTEGER NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'open'
-    CHECK (status IN ('open','filled','cancelled','rejected')),
-  note TEXT,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TEXT
+  side TEXT NOT NULL CHECK (side IN ('B', 'S')),
+  type TEXT NOT NULL CHECK (type IN ('LIMIT', 'MARKET')),
+  price REAL,                                      -- 市價單為 NULL
+  qty_shares INTEGER NOT NULL CHECK (qty_shares > 0),
+  filled_shares INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'PENDING'
+    CHECK (status IN ('PENDING', 'PARTIAL', 'FILLED', 'CANCELLED', 'EXPIRED')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_orders_symbol_status ON orders(symbol, status);
 CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id, id);
@@ -58,47 +139,59 @@ CREATE TABLE IF NOT EXISTS fills (
   order_id INTEGER NOT NULL REFERENCES orders(id),
   user_id INTEGER NOT NULL REFERENCES users(id),
   symbol TEXT NOT NULL,
-  side TEXT NOT NULL,
+  side TEXT NOT NULL CHECK (side IN ('B', 'S')),
   price REAL NOT NULL,
-  qty INTEGER NOT NULL,
+  qty_shares INTEGER NOT NULL,
   fee INTEGER NOT NULL,
   tax INTEGER NOT NULL,
-  filled_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  filled_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_fills_user ON fills(user_id, id);
 
 CREATE TABLE IF NOT EXISTS positions (
   user_id INTEGER NOT NULL REFERENCES users(id),
   symbol TEXT NOT NULL,
-  shares INTEGER NOT NULL,
-  avg_cost REAL NOT NULL,
-  realized_pnl INTEGER NOT NULL DEFAULT 0,
+  qty_shares INTEGER NOT NULL,
+  avg_cost REAL NOT NULL,                          -- 含買進手續費
   PRIMARY KEY (user_id, symbol)
 );
 
-CREATE TABLE IF NOT EXISTS memos (
+-- ---------------------------------------------------------------- 紀錄（期末不做介面，表先留著）
+
+CREATE TABLE IF NOT EXISTS trade_notes (
   id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id),
-  date TEXT NOT NULL,
-  symbol TEXT,
-  mood TEXT,
-  plan TEXT,
+  fill_id INTEGER REFERENCES fills(id),
   body TEXT,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX IF NOT EXISTS idx_memos_user_date ON memos(user_id, date);
-
--- 通用快取：報價（symbol）、分 K（c:2330:5）、日 K 抓取時間（d:2330）、富果呼叫計數（__fugle_rate）
-CREATE TABLE IF NOT EXISTS quotes_cache (
-  symbol TEXT PRIMARY KEY,
-  payload TEXT NOT NULL,
-  fetched_at INTEGER NOT NULL
+  mood TEXT,
+  tags TEXT,
+  created_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS daily_candles (
+-- ---------------------------------------------------------------- 輔助（定案沒有，worker 需要）
+
+-- 畫面上的模組要哪些資料：kind = focus（看盤那檔，WebSocket）/ quote（輪詢報價）/ candles（K 線）
+-- 瀏覽器讀 API 時寫入；worker 只抓最近 2 分鐘內有人要的資料。
+CREATE TABLE IF NOT EXISTS worker_requests (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL CHECK (kind IN ('focus', 'quote', 'candles')),
   symbol TEXT NOT NULL,
-  date TEXT NOT NULL,
-  open REAL, high REAL, low REAL, close REAL,
-  volume INTEGER,
-  PRIMARY KEY (symbol, date)
+  timeframe TEXT NOT NULL DEFAULT '',
+  requested_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, kind, symbol, timeframe)
+);
+
+-- 每人過去 60 秒呼叫富果 REST 的次數（免費方案每分鐘 60 次）
+CREATE TABLE IF NOT EXISTS api_calls (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_api_calls_user_ts ON api_calls(user_id, ts);
+
+-- 系統狀態：worker 心跳、最後一次收盤作業等
+CREATE TABLE IF NOT EXISTS app_state (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
 );

@@ -23,13 +23,15 @@ function config(?string $key = null)
         }
         $config = require $file;
         $config += [
-            'fugle_api_key' => '',
-            'market_source' => 'auto',
-            'daily_source' => 'auto',
+            'app_key' => '',                 // 加密每人富果金鑰用（base64 的 32 bytes）
+            'allow_mock' => true,            // 沒填富果金鑰的人用模擬行情
+            'daily_source' => 'auto',        // auto / twse / mock
             'timezone' => 'Asia/Taipei',
             'initial_cash' => 1000000,
-            'fugle_rate_limit' => 55,
-            'force_market_open' => false,
+            'fugle_rate_limit' => 55,        // 每人每分鐘富果 REST 上限（免費 60，留餘裕）
+            'force_market_open' => false,    // 只給測試：任何時間都當交易時段
+            'invite_days' => 7,              // 邀請碼有效天數
+            'invite_max_open' => 5,          // 每人最多同時有幾組未使用的邀請碼
         ];
     }
     return $key === null ? $config : ($config[$key] ?? null);
@@ -103,6 +105,41 @@ function current_user_id(): ?int
 {
     start_session();
     return isset($_SESSION['uid']) ? (int)$_SESSION['uid'] : null;
+}
+
+// ---------------------------------------------------------------- 富果金鑰加密（AES-256-GCM）
+
+function app_key(): string
+{
+    $key = base64_decode((string)config('app_key'), true);
+    if ($key === false || strlen($key) !== 32) {
+        throw new RuntimeException('config.php 的 app_key 沒設定或格式不對（執行 seed.php 會自動產生）');
+    }
+    return $key;
+}
+
+function encrypt_secret(string $plain): string
+{
+    $iv = random_bytes(12);
+    $tag = '';
+    $ct = openssl_encrypt($plain, 'aes-256-gcm', app_key(), OPENSSL_RAW_DATA, $iv, $tag);
+    if ($ct === false) {
+        throw new RuntimeException('加密失敗，請確認 PHP 已開啟 openssl 擴充');
+    }
+    return base64_encode($iv . $tag . $ct);
+}
+
+function decrypt_secret(?string $enc): ?string
+{
+    if ($enc === null || $enc === '') {
+        return null;
+    }
+    $raw = base64_decode($enc, true);
+    if ($raw === false || strlen($raw) < 29) {
+        return null;
+    }
+    $plain = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', app_key(), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
+    return $plain === false ? null : $plain;
 }
 
 /** 台北時間的現在（SQLite 的 CURRENT_TIMESTAMP 是 UTC，所以寫入時間一律由 PHP 給）。 */
