@@ -13,8 +13,8 @@
 | quotes_cache（共用，也拿來當計數器） | quote_cache PK(user_id, symbol) | **每人分開**：富果不允許把行情給別人 |
 | daily_candles（共用） | candles PK(user_id, symbol, timeframe, ts) | 分 K、日 K 都進這張；4H、週 K 程式合成 |
 | watchlist(id, user_id, symbol, sort) | watchlist PK(user_id, symbol), sort, added_at | 改主鍵、加 added_at |
-| accounts(initial_cash, cash, reserved) | sim_accounts(initial_cash, cash, reset_at) | 圈存不另存欄位，改由「未成交買單」算出 |
-| orders(side buy/sell, type market/limit, qty, reserved, status open/filled/cancelled/rejected, note) | orders(side B/S, type LIMIT/MARKET, qty_shares, filled_shares, status PENDING/PARTIAL/FILLED/CANCELLED) | 改欄位；多一個 **EXPIRED**（13:30 失效），定案只列四種，但「已失效」要跟「使用者撤單」分開 |
+| accounts(initial_cash, cash, reserved) | sim_accounts(initial_cash, cash, reset_at) | 圈存記在每張買單的 `orders.reserved`（下單時實際擋的金額）；可用 = cash − 未結束買單 reserved 加總（審查 M1） |
+| orders(side buy/sell, type market/limit, qty, reserved, status open/filled/cancelled/rejected, note) | orders(side B/S, type LIMIT/MARKET, qty_shares, filled_shares, status PENDING/PARTIAL/FILLED/CANCELLED) | 改欄位；多一個 **EXPIRED**（13:30 失效），定案只列四種，但「已失效」要跟「使用者撤單」分開；多 `reserved` 欄位（審查 M1） |
 | fills | fills | 欄位相同 |
 | positions(shares, avg_cost, realized_pnl) | positions(qty_shares, avg_cost) | 已實現損益改由成交紀錄重算 |
 | settings(手續費折扣、最低手續費) | — | 拿掉：手續費固定 0.1425%，整股最低 20、零股最低 1 |

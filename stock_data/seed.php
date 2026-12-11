@@ -1,6 +1,7 @@
 <?php
 // 建立資料庫、第一個帳號與邀請碼（命令列執行）
-//   php seed.php                    建庫 + 測試帳號 demo / demo1234 + 一組邀請碼
+//   php seed.php                    建庫；還沒有任何帳號時建立 admin（隨機密碼，印在畫面上）＋一組邀請碼
+//   php seed.php --demo             另外建立本機開發用的 demo / demo1234（不要在對外的伺服器上用）
 //   php seed.php invite             再產生一組邀請碼（由系統產生，不屬於任何人）
 //   php seed.php --reset            刪掉舊資料庫重建（會清掉所有資料）
 // Windows XAMPP：C:\xampp\php\php.exe C:\xampp\stock_data\seed.php
@@ -51,7 +52,22 @@ if ($old) {
 
 $pdo->exec('PRAGMA journal_mode = WAL;');
 $pdo->exec('PRAGMA foreign_keys = ON;');
+
+// 補欄位：審查 M1 之前建的資料庫沒有 orders.reserved
+$hasOrders = $pdo->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='orders'")->fetchColumn();
+if ($hasOrders) {
+    $cols = array_column($pdo->query('PRAGMA table_info(orders)')->fetchAll(), 'name');
+    if (!in_array('reserved', $cols, true)) {
+        $pdo->exec('ALTER TABLE orders ADD COLUMN reserved INTEGER NOT NULL DEFAULT 0');
+        echo "已幫 orders 加上 reserved 欄位（舊的未成交買單圈存視為 0，建議撤單重下）。\n";
+    }
+}
 $pdo->exec(file_get_contents("$dir/schema.sql"));
+
+// 之後用網站共用的函式建帳號（預設自選股、板塊與註冊時一致）
+putenv("STOCK_DATA_DIR=$dir");
+require dirname(__DIR__) . '/htdocs/stock/api/_bootstrap.php';
+require dirname(__DIR__) . '/htdocs/stock/api/_auth.php';
 
 function new_invite(PDO $pdo, string $now, int $days): string
 {
@@ -97,29 +113,28 @@ foreach ($syms as [$s, $n, $ind, $type]) {
     $ins->execute([$s, $n, 'TSE', $ind, $type, $now]);
 }
 
-$username = 'demo';
-$password = 'demo1234';
-$exists = $pdo->prepare('SELECT id FROM users WHERE username = ?');
-$exists->execute([$username]);
-if (!$exists->fetchColumn()) {
-    $pdo->beginTransaction();
-    $pdo->prepare('INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)')
-        ->execute([$username, password_hash($password, PASSWORD_DEFAULT), $now]);
-    $uid = (int)$pdo->lastInsertId();
-    $cash = (int)$config['initial_cash'];
-    $pdo->prepare('INSERT INTO sim_accounts (user_id, initial_cash, cash, reset_at) VALUES (?, ?, ?, ?)')->execute([$uid, $cash, $cash, $now]);
-    $wl = $pdo->prepare('INSERT INTO watchlist (user_id, symbol, sort, added_at) VALUES (?, ?, ?, ?)');
-    foreach (['2330', '2317', '2603', '0050'] as $i => $sym) {
-        $wl->execute([$uid, $sym, $i, $now]);
-    }
-    $us = $pdo->prepare('INSERT INTO user_sectors (user_id, industry_code, sort) VALUES (?, ?, ?)');
-    foreach (['24', '28', '15', '17', '27'] as $i => $code) {
-        $us->execute([$uid, $code, $i]);
-    }
-    $pdo->commit();
-    echo "已建立帳號 {$username}（密碼 {$password}），初始資金 " . number_format($cash) . " 元。\n";
-} else {
-    echo "帳號 {$username} 已存在，略過。\n";
+function seed_account(string $username, string $password): bool
+{
+    return tx(function (PDO $pdo) use ($username, $password) {
+        if (username_taken($pdo, $username)) {
+            return false;
+        }
+        create_account($pdo, $username, $password, null);
+        return true;
+    });
+}
+
+$cash = number_format((int)$config['initial_cash']);
+if ((int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn() === 0) {
+    // 第一個帳號：隨機密碼，不用固定帳密（之後要給朋友用、放到網路上）
+    $password = rtrim(strtr(base64_encode(random_bytes(9)), '+/', 'Ab'), '=');
+    seed_account('admin', $password);
+    echo "已建立帳號 admin，密碼 {$password}（只顯示這一次，請記下來），初始資金 {$cash} 元。\n";
+}
+if (in_array('--demo', $argv, true)) {
+    echo seed_account('demo', 'demo1234')
+        ? "已建立開發用帳號 demo / demo1234（只在自己電腦上用，不要放到對外的伺服器）。\n"
+        : "帳號 demo 已存在，略過。\n";
 }
 
 $open = (int)$pdo->query("SELECT COUNT(*) FROM invite_codes WHERE used_by IS NULL AND expires_at > '$now'")->fetchColumn();

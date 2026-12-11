@@ -2,12 +2,12 @@
 // 模擬撮合（12/12 定案）：
 //   整股：限價 ROD、市價（只在 9:00–13:25）。零股（1～999 股）：限價 ROD，9:00–13:30，用整股價格。
 //   收單：交易日 8:30–13:30。價格要在漲跌停（前收 ±10%）內、符合升降單位。
-//   買：現金要夠（價 × 股 + 手續費，市價用漲停價估）並圈存；賣：不能超過持股扣掉掛賣。
+//   買：現金要夠（價 × 股 + 手續費，市價用漲停價估）並圈存（寫進 orders.reserved）；賣：不能超過持股扣掉掛賣。
 //   成交（整筆，不做部分成交）：
 //     市價買用最佳賣價（沒有五檔用最新價），賣反之。
 //     限價買送出時 ≥ 最佳賣價 → 以最佳賣價立刻成交；之後成交價 ≤ 限價 → 以限價成交。賣反之。
 //     8:30–9:00 的單，開盤後第一次用開盤價判斷。
-//   13:30 未成交 → 已失效（EXPIRED），圈存自動退回（圈存是由未成交買單算出來的）。
+//   13:30 未成交 → 已失效（EXPIRED），圈存退回（只計入未結束買單的 reserved）。
 //   手續費 floor(金額 × 0.1425%)，整股最低 20、零股最低 1；證交稅 floor(賣出金額 × 0.3%)，ETF 0.1%。
 //   現金、持股立即變動，不模擬 T+2。平均成本含買進手續費。
 
@@ -47,22 +47,12 @@ function calc_tax(int $amount, string $symbol): int
     return (int)floor($amount * (is_etf($symbol) ? TAX_ETF : TAX_STOCK) + 1e-9);
 }
 
-/** 一張未成交買單圈住的錢（限價 × 股 + 手續費） */
-function order_reserve(array $o): int
-{
-    if ($o['side'] !== 'B' || !in_array($o['status'], ['PENDING', 'PARTIAL'], true) || $o['price'] === null) {
-        return 0;
-    }
-    $qty = (int)$o['qty_shares'] - (int)$o['filled_shares'];
-    $amount = trade_amount((float)$o['price'], $qty);
-    return $amount + calc_fee($amount, is_odd((int)$o['qty_shares']));
-}
-
+/** 目前圈存：未結束買單在下單時寫入的 reserved 加總（不重算，避免和下單時擋的金額不一致） */
 function reserved_cash(int $uid): int
 {
-    $st = db()->prepare("SELECT * FROM orders WHERE user_id = ? AND side = 'B' AND status IN ('PENDING','PARTIAL')");
+    $st = db()->prepare("SELECT COALESCE(SUM(reserved), 0) FROM orders WHERE user_id = ? AND side = 'B' AND status IN ('PENDING','PARTIAL')");
     $st->execute([$uid]);
-    return array_sum(array_map('order_reserve', $st->fetchAll()));
+    return (int)$st->fetchColumn();
 }
 
 function account_row(int $uid): array
@@ -158,6 +148,7 @@ function place_order(int $uid, string $symbol, string $side, string $type, ?floa
     }
 
     return tx(function (PDO $pdo) use ($uid, $symbol, $side, $type, $price, $qty, $odd, $quote, $up) {
+        $need = 0;
         if ($side === 'B') {
             $est = $type === 'MARKET' ? $up : $price;
             $amount = trade_amount($est, $qty);
@@ -173,8 +164,9 @@ function place_order(int $uid, string $symbol, string $side, string $type, ?floa
             }
         }
         $now = now_local();
-        $pdo->prepare('INSERT INTO orders (user_id, symbol, side, type, price, qty_shares, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            ->execute([$uid, $symbol, $side, $type, $price, $qty, 'PENDING', $now, $now]);
+        // 買單把實際擋下的金額寫進 reserved；成交、撤單、失效後狀態改變就不再計入
+        $pdo->prepare('INSERT INTO orders (user_id, symbol, side, type, price, qty_shares, reserved, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$uid, $symbol, $side, $type, $price, $qty, $need, 'PENDING', $now, $now]);
         $id = (int)$pdo->lastInsertId();
         $order = fetch_order($id);
 
@@ -309,7 +301,7 @@ function cancel_order(int $uid, int $orderId): array
 }
 
 /**
- * 未成交委託失效（ROD 只到當天收盤）。圈存是算出來的，狀態一改就退回。
+ * 未成交委託失效（ROD 只到當天收盤）。狀態一改，這張單的 reserved 就不再計入圈存。
  * 13:30 後：今天所有未成交；其他時間：只清前幾天留下的（例如 worker 收盤時沒在跑）。
  */
 function expire_orders(): int

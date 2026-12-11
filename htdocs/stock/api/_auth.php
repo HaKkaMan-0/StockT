@@ -8,6 +8,38 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 }
 
 const DEFAULT_WATCHLIST = ['2330', '2317', '2603', '0050'];
+const DEFAULT_SECTORS = ['24', '28', '15', '17', '27']; // 半導體、電子零組件、航運、金融保險、通信網路
+
+/**
+ * 建立帳號、模擬帳戶、預設自選股與追蹤板塊。呼叫端要在 tx() 裡面。
+ * register_user() 與 seed.php 共用，兩邊的預設值才會一致。
+ */
+function create_account(PDO $pdo, string $username, string $password, ?int $invitedBy): int
+{
+    $now = now_local();
+    $pdo->prepare('INSERT INTO users (username, password_hash, invited_by, created_at) VALUES (?, ?, ?, ?)')
+        ->execute([$username, password_hash($password, PASSWORD_DEFAULT), $invitedBy, $now]);
+    $uid = (int)$pdo->lastInsertId();
+    $cash = (int)config('initial_cash');
+    $pdo->prepare('INSERT INTO sim_accounts (user_id, initial_cash, cash, reset_at) VALUES (?, ?, ?, ?)')->execute([$uid, $cash, $cash, $now]);
+    $wl = $pdo->prepare('INSERT INTO watchlist (user_id, symbol, sort, added_at) VALUES (?, ?, ?, ?)');
+    foreach (DEFAULT_WATCHLIST as $i => $s) {
+        $wl->execute([$uid, $s, $i, $now]);
+    }
+    $us = $pdo->prepare('INSERT OR IGNORE INTO user_sectors (user_id, industry_code, sort) VALUES (?, ?, ?)');
+    foreach (DEFAULT_SECTORS as $i => $c) {
+        $us->execute([$uid, $c, $i]);
+    }
+    return $uid;
+}
+
+/** 帳號是否已存在（不分大小寫） */
+function username_taken(PDO $pdo, string $username): bool
+{
+    $st = $pdo->prepare('SELECT 1 FROM users WHERE username = ? COLLATE NOCASE');
+    $st->execute([$username]);
+    return (bool)$st->fetchColumn();
+}
 
 function valid_username(string $u): string
 {
@@ -39,21 +71,10 @@ function register_user(string $code, string $username, string $password): int
         if (!$inv || $inv['used_by'] !== null || $inv['expires_at'] <= $now) {
             throw new UserError('邀請碼無效、已使用或已過期');
         }
-        $st = $pdo->prepare('SELECT 1 FROM users WHERE username = ?');
-        $st->execute([$username]);
-        if ($st->fetchColumn()) {
+        if (username_taken($pdo, $username)) {
             throw new UserError('這個帳號已經有人用了');
         }
-        $pdo->prepare('INSERT INTO users (username, password_hash, invited_by, created_at) VALUES (?, ?, ?, ?)')
-            ->execute([$username, password_hash($password, PASSWORD_DEFAULT), $inv['created_by'], $now]);
-        $uid = (int)$pdo->lastInsertId();
-        $cash = (int)config('initial_cash');
-        $pdo->prepare('INSERT INTO sim_accounts (user_id, initial_cash, cash, reset_at) VALUES (?, ?, ?, ?)')
-            ->execute([$uid, $cash, $cash, $now]);
-        $wl = $pdo->prepare('INSERT INTO watchlist (user_id, symbol, sort, added_at) VALUES (?, ?, ?, ?)');
-        foreach (DEFAULT_WATCHLIST as $i => $s) {
-            $wl->execute([$uid, $s, $i, $now]);
-        }
+        $uid = create_account($pdo, $username, $password, $inv['created_by'] !== null ? (int)$inv['created_by'] : null);
         $pdo->prepare('UPDATE invite_codes SET used_by = ?, used_at = ? WHERE code = ?')->execute([$uid, $now, $code]);
         return $uid;
     });

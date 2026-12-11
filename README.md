@@ -47,13 +47,15 @@ tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺
    ```
    C:\xampp\php\php.exe C:\xampp\stock_data\seed.php
    ```
-   會建立帳號 **demo / demo1234** 和一組邀請碼。改版前的舊資料庫請加 `--reset` 重建；再要一組邀請碼：`seed.php invite`。
+   第一次會建立帳號 **admin**，密碼是隨機產生、只印一次（請記下來），以及一組邀請碼。
+   - 本機開發要固定帳號：加 `--demo` 建立 demo / demo1234（不要在對外的伺服器上用）。
+   - 再要一組邀請碼：`seed.php invite`；改版前的舊資料庫：`--reset` 重建（會清空）。之後的欄位異動（例如 `orders.reserved`）重跑 `seed.php` 會自動補上。
 4. **開一個命令列視窗跑 worker，一直開著**：
    ```
    C:\xampp\php\php.exe C:\xampp\stock_data\worker.php
    ```
    沒跑 worker，看盤頁會顯示「worker 沒在跑，資料不會更新」。
-5. 開 <http://localhost/stock/>，登入後到「設定」貼上富果金鑰（不貼就用模擬行情）。
+5. 開 <http://localhost/stock/>，用 admin 登入後到「設定」貼上富果金鑰（不貼就用模擬行情）。帳號不分大小寫。
 
 > 不用 XAMPP 快速試跑：專案根目錄 `php -S 127.0.0.1:8080 -t htdocs` 加上 `php stock_data/worker.php`。
 > 晚上想測撮合：`config.php` 設 `'force_market_open' => true`（交報告前改回 false）。
@@ -63,7 +65,7 @@ tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺
 帳號 `users`、`invite_codes`、`user_layouts`；行情 `symbols`、`sectors`、`user_sectors`、`daily_value`、`quote_cache`、`candles`；自選股 `watchlist`；模擬交易 `sim_accounts`、`orders`、`fills`、`positions`；紀錄 `trade_notes`（期末不做介面）。
 輔助：`worker_requests`（畫面上要哪些資料）、`api_calls`（每人富果呼叫計數）、`app_state`（worker 心跳等）。
 
-金額存整數元、數量一律存**股**、`quote_cache` 與 `candles` 依 `user_id` 分開（富果不允許把行情給別人）；證交所的公開日 K 存在 `user_id = 0` 共用。
+金額存整數元、數量一律存**股**（例外：`quote_cache` 的量與五檔 size 是富果的「張」，API 回傳 `units` 標明）、`quote_cache` 與 `candles` 依 `user_id` 分開（富果不允許把行情給別人）；證交所的公開日 K 存在 `user_id = 0` 共用。
 
 ## worker 與富果用量
 
@@ -107,7 +109,7 @@ tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺
 |---|---|
 | 收單 | 交易日 8:30–13:30；整股市價只在 9:00–13:25；零股 9:00–13:30 |
 | 委託 | 整股限價 ROD、市價；零股（1～999 股）只能限價；不做 IOC/FOK、改價、盤後、融資券 |
-| 檢查 | 價格在漲跌停（前收 ±10%）內、符合升降單位；買要可用現金夠（市價用漲停價估）並圈存；賣不能超過持股扣掛賣 |
+| 檢查 | 價格在漲跌停（前收 ±10%）內、符合升降單位；買要可用現金夠（市價用漲停價估）並圈存，圈存金額寫在 `orders.reserved`、之後不重算；賣不能超過持股扣掛賣 |
 | 成交 | 市價用最佳一檔整筆成交（沒有五檔用最新價）；限價送出時穿價以對手最佳價成交，之後成交價穿過以**限價**成交；8:30–9:00 的單開盤用開盤價判斷；不做部分成交 |
 | 收盤 | 13:30 未成交 → 已失效，圈存退回；前幾天留下的單隔天清掉 |
 | 費用 | 手續費 floor(金額 × 0.1425%)，整股最低 20、零股最低 1；證交稅 floor(賣出 × 0.3%)，ETF 0.1% |

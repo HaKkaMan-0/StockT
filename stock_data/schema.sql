@@ -9,12 +9,15 @@ PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY,
-  username TEXT UNIQUE NOT NULL,
+  username TEXT UNIQUE NOT NULL COLLATE NOCASE,
   password_hash TEXT NOT NULL,
   fugle_key_enc TEXT,                              -- AES-256-GCM，解密金鑰在 web root 外的 config.php
   invited_by INTEGER REFERENCES users(id),
   created_at TEXT NOT NULL
 );
+
+-- 舊資料庫的 username 沒有 COLLATE NOCASE：用索引補上不分大小寫的唯一性
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_nocase ON users(username COLLATE NOCASE);
 
 CREATE TABLE IF NOT EXISTS invite_codes (
   code TEXT PRIMARY KEY,
@@ -112,11 +115,13 @@ CREATE TABLE IF NOT EXISTS watchlist (
 CREATE TABLE IF NOT EXISTS sim_accounts (
   user_id INTEGER PRIMARY KEY REFERENCES users(id),
   initial_cash INTEGER NOT NULL,
-  cash INTEGER NOT NULL,                           -- 含圈存；可用 = cash − 未成交買單圈存
+  cash INTEGER NOT NULL,                           -- 含圈存；可用 = cash − SUM(未結束買單的 orders.reserved)
   reset_at TEXT
 );
 
--- status 與定案的差異：多一個 EXPIRED（13:30 未成交自動失效），和使用者撤單 CANCELLED 分開
+-- 與定案的差異：
+--   status 多一個 EXPIRED（13:30 未成交自動失效），和使用者撤單 CANCELLED 分開
+--   reserved：下單時實際圈住的金額（買單），之後不重算；成交、撤單、失效後這張單就不再計入圈存
 CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id),
@@ -126,6 +131,7 @@ CREATE TABLE IF NOT EXISTS orders (
   price REAL,                                      -- 市價單為 NULL
   qty_shares INTEGER NOT NULL CHECK (qty_shares > 0),
   filled_shares INTEGER NOT NULL DEFAULT 0,
+  reserved INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'PENDING'
     CHECK (status IN ('PENDING', 'PARTIAL', 'FILLED', 'CANCELLED', 'EXPIRED')),
   created_at TEXT NOT NULL,

@@ -25,6 +25,9 @@ check('記錄邀請人', (int)$pdo->query("SELECT invited_by FROM users WHERE id
 check('模擬帳戶 100 萬', (int)$pdo->query("SELECT cash FROM sim_accounts WHERE user_id = $uid")->fetchColumn(), 1000000);
 check('預設自選股 4 檔', (int)$pdo->query("SELECT COUNT(*) FROM watchlist WHERE user_id = $uid")->fetchColumn(), 4);
 check('密碼雜湊可驗證', password_verify('abcd1234', $pdo->query("SELECT password_hash FROM users WHERE id = $uid")->fetchColumn()), true);
+check('預設追蹤板塊（和 seed 一致）', $pdo->query("SELECT GROUP_CONCAT(industry_code) FROM (SELECT industry_code FROM user_sectors WHERE user_id = $uid ORDER BY sort)")->fetchColumn(), implode(',', DEFAULT_SECTORS));
+$inv3 = create_invite(1);
+throws('帳號不分大小寫（Friend_1 = friend_1）', fn() => register_user($inv3['code'], 'Friend_1', 'abcd1234'), '已經有人用');
 throws('邀請碼不能用兩次', fn() => register_user($inv['code'], 'friend_2', 'abcd1234'), '已使用');
 $inv2 = create_invite(1);
 throws('帳號重複', fn() => register_user($inv2['code'], 'friend_1', 'abcd1234'), '已經有人用');
@@ -33,7 +36,7 @@ throws('密碼太短', fn() => register_user($inv2['code'], 'friend_3', 'short')
 throws('帳號有特殊字元', fn() => register_user($inv2['code'], 'a b', 'abcd1234'), '英文字母');
 $pdo->exec("UPDATE invite_codes SET expires_at = '2000-01-01 00:00:00' WHERE code = '{$inv2['code']}'");
 throws('過期邀請碼', fn() => register_user($inv2['code'], 'friend_4', 'abcd1234'), '過期');
-for ($i = 0; $i < 5; $i++) create_invite(1); // 前兩組一組已用、一組過期，不算
+for ($i = 0; $i < 4; $i++) create_invite(1); // 已用、過期的不算；inv3 還沒用，算一組
 throws('未使用的邀請碼最多 5 組', fn() => create_invite(1), '最多');
 
 finish();

@@ -59,6 +59,7 @@ echo "限價買：先圈存，成交價 ≤ 限價時以限價成交\n";
 $o = place('B', 'LIMIT', 99, 1000);
 check('掛單', $o['status'], 'PENDING');
 check('圈存 99,000 + 141', reserved_cash(1), 99141);
+check('圈存寫在委託上（下單時實際擋的金額）', (int)fetch_order((int)$o['id'])['reserved'], 99141);
 check('可用現金扣掉圈存', account_summary(1)['account']['available'], cash() - 99141);
 check('成交價 99.5 不成交', match_user_symbol(1, '2603', q('2603', 99.5, 99.5, 100), 99.5), 0);
 check('成交價 98.5 ≤ 99 → 成交', match_user_symbol(1, '2603', q('2603', 98.5, 98.5, 99), 98.5), 1);
@@ -186,6 +187,19 @@ check('已實現：成交紀錄重算', is_int($sum['account']['realized']) && (
 // 手算一段：買 2000 @100.5（含費 201286）＋ 1000 @99（99141）＋ 1000 @100.5（100643），均價 = 401070 / 4000
 $r = realized_by_symbol(1);
 check('第一筆賣出前均價 100.2675 的損益方向正確（有賣有賺有賠，總和是整數）', is_int($r['2603']), true);
+
+echo "圈存不重算（審查 M1）\n";
+at('10:00', '2026-12-11');
+q('2603', 100, 100, 100.5);
+$o = place('B', 'LIMIT', 95, 1000);
+check('下單時圈存 95,000 + 135', (int)$o['reserved'], 95135);
+// 之後就算手續費規則或報價改變，圈存仍以下單時寫入的為準
+db()->prepare('UPDATE orders SET price = 96 WHERE id = ?')->execute([$o['id']]);
+check('圈存讀的是 reserved 欄位', reserved_cash(1), 95135);
+cancel_order(1, (int)$o['id']);
+check('撤單後不再計入', reserved_cash(1), 0);
+check('賣單不圈存', (int)place('S', 'LIMIT', 109, 1000)['reserved'], 0);
+db()->exec("UPDATE orders SET status = 'CANCELLED' WHERE status = 'PENDING'");
 
 echo "已實現損益（手算）\n";
 write_quote(2, '2603', ['price' => 100.0, 'prev_close' => 100.0, 'open' => 100.0, 'bids' => [['price' => 100, 'size' => 1]], 'asks' => [['price' => 100, 'size' => 1]]], 'mock');

@@ -298,6 +298,8 @@ function read_quote(int $uid, string $symbol): ?array
         'fetched_at' => (int)$r['fetched_at'],
         'updated' => local_dt((int)$r['fetched_at'])->format('H:i:s'),
         'stale' => $age > STALE_AFTER,
+        // 單位：量與五檔 size 是「張」（富果的單位）；委託、成交、持倉一律是「股」
+        'units' => ['volume' => '張', 'book_size' => '張'],
     ];
 }
 
