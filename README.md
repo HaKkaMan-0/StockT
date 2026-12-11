@@ -137,7 +137,7 @@ tests/
 
 ```
 php tests/trade_test.php        # 手續費、證交稅、市價／限價成交、撤單、拒絕、損益、模擬行情
-node tests/indicators.test.js   # SMA、EMA、RSI（對照 StockCharts 範例）、布林、MACD、ER、KD
+node tests/indicators.test.js   # 各指標 + 與 Pulse 插件雛形逐點比對
 ```
 
 ## 與 HANDOFF 的差異
@@ -145,7 +145,8 @@ node tests/indicators.test.js   # SMA、EMA、RSI（對照 StockCharts 範例）
 - `orders` 表多一個 `reserved` 欄位：記錄這張買單凍結了多少錢，撤單或成交時照這個數字退回，不受之後改手續費設定的影響。
 - 多了 `api/settings.php`（手續費設定、重設帳戶）、`api/_market.php`、`api/_trade.php`。
 - 模擬行情：沒有富果金鑰時自動使用。
-- `indicators.js` 是依 HANDOFF 列的參數重新寫的（Obsidian 插件原始碼不在這裡）。請提供插件的 `HANDOFF.md`、`prototype-desktop.html`、`prototype-mobile.html`，搬過來後用 `tests/indicators.test.js` 比對兩邊結果再替換。
+- `indicators.js` 的 EMA、布林、MACD、RSI、ER 搬自 Pulse 插件（`prototype-mobile.html`），原始函式放在 `tests/fixtures/pulse-prototype-indicators.js`，測試會用三組 500 根的走勢逐點比對。唯一刻意的差異：價格完全沒動時 RSI 回 50（插件回 100）。MA、KD 是台股另外加的。
+- 跟插件一樣：ER 預設 20 根，副圖固定 0～1 並畫出 0.25（盤整）／0.45（趨勢）門檻；RSI 固定 0～100；手機上下滑交給頁面捲動。門檻還沒驗證，跟插件一樣只當參考。
 - `quotes_cache`、`daily_candles` 是公開行情的共用快取，沒有 `user_id`；其他所有表都有。
 - 證交稅「不足一元不計」（無條件捨去）；手續費依 HANDOFF 四捨五入。
 

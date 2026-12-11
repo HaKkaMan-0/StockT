@@ -2,8 +2,10 @@
  * 技術指標（純函式，不碰畫面）。
  * 輸入：數字陣列（通常是收盤價）；輸出：等長陣列，暖機期間為 null。
  *
- * 期末版重新實作 HANDOFF 第 8 節列出的指標；Obsidian 插件原始碼搬過來後，
- * 可以拿 tests/indicators.test.js 比對兩邊結果是否一致再替換。
+ * EMA、布林、MACD、RSI、ER 的算法搬自 Pulse 插件（prototype-mobile.html），
+ * tests/indicators.test.js 會逐點比對兩邊結果。唯一刻意的差異：價格完全沒動時
+ * （平均漲跌都是 0），RSI 回 50，插件版回 100。
+ * MA、KD 是台股日 K 另外加的。
  */
 (function (root) {
   'use strict';
@@ -20,21 +22,21 @@
     return out;
   }
 
-  /** 指數移動平均；第一個值用前 n 筆的 SMA 當種子。可吃含 null 的陣列（跳過開頭的 null）。 */
-  function ema(values, n) {
-    const out = new Array(values.length).fill(null);
+  /** 從第一筆開始的完整 EMA（第一個值 = 第一筆收盤），不留空。 */
+  function emaFull(values, n) {
     const k = 2 / (n + 1);
-    let start = values.findIndex((v) => v !== null && v !== undefined);
-    if (start < 0 || values.length - start < n) return out;
-    let seed = 0;
-    for (let i = start; i < start + n; i++) seed += values[i];
-    let prev = seed / n;
-    out[start + n - 1] = prev;
-    for (let i = start + n; i < values.length; i++) {
-      prev = values[i] * k + prev * (1 - k);
-      out[i] = prev;
+    const out = new Array(values.length);
+    let e = values[0];
+    for (let i = 0; i < values.length; i++) {
+      e = i ? values[i] * k + e * (1 - k) : values[i];
+      out[i] = e;
     }
     return out;
+  }
+
+  /** 指數移動平均（插件算法）：從第一筆開始算，前 n − 1 筆不顯示。 */
+  function ema(values, n) {
+    return emaFull(values, n).map((v, i) => (i >= n - 1 ? v : null));
   }
 
   /** 布林通道：中軌 SMA(n)，上下軌 ± k 倍母體標準差 */
@@ -52,13 +54,19 @@
     return { mid, upper, lower };
   }
 
-  /** MACD：DIF = EMA(fast) − EMA(slow)，DEA（訊號線）= EMA(DIF, signal)，柱狀 = DIF − DEA */
+  /**
+   * MACD（插件算法）：DIF = EMA(fast) − EMA(slow)，DEA = EMA(DIF, signal)，柱狀 = DIF − DEA。
+   * 三條 EMA 都從第一筆開始算，前 slow + signal − 2 筆（預設 33 筆）不顯示。
+   */
   function macd(values, fast = 12, slow = 26, signal = 9) {
-    const ef = ema(values, fast);
-    const es = ema(values, slow);
-    const dif = values.map((_, i) => (ef[i] === null || es[i] === null ? null : ef[i] - es[i]));
-    const dea = ema(dif, signal);
-    const hist = dif.map((d, i) => (d === null || dea[i] === null ? null : d - dea[i]));
+    const ef = emaFull(values, fast);
+    const es = emaFull(values, slow);
+    const difAll = values.map((_, i) => ef[i] - es[i]);
+    const deaAll = emaFull(difAll, signal);
+    const warm = slow + signal - 2;
+    const dif = difAll.map((v, i) => (i < warm ? null : v));
+    const dea = deaAll.map((v, i) => (i < warm ? null : v));
+    const hist = dif.map((v, i) => (v === null ? null : v - dea[i]));
     return { dif, dea, hist };
   }
 
@@ -83,8 +91,8 @@
     return out;
   }
 
-  /** ER 效率比（Kaufman）：|價格淨變動| / 逐筆變動絕對值總和，0～1，越接近 1 趨勢越明確 */
-  function er(values, n = 10) {
+  /** ER 效率比（Kaufman）：|價格淨變動| / 逐筆變動絕對值總和，0～1，越接近 1 趨勢越明確。插件預設 20 根。 */
+  function er(values, n = 20) {
     const out = new Array(values.length).fill(null);
     for (let i = n; i < values.length; i++) {
       const change = Math.abs(values[i] - values[i - n]);
@@ -119,7 +127,15 @@
     return { k: K, d: D };
   }
 
-  const api = { sma, ema, bollinger, macd, rsi, er, kd };
+  /** ER 盤面判斷（插件預設門檻：< 0.25 盤整、> 0.45 趨勢，尚未驗證，可調）。 */
+  const ER_RANGE = 0.25;
+  const ER_TREND = 0.45;
+  function regimeOf(e, range = ER_RANGE, trend = ER_TREND) {
+    if (e === null || e === undefined) return 'neutral';
+    return e < range ? 'range' : e > trend ? 'trend' : 'neutral';
+  }
+
+  const api = { sma, ema, emaFull, bollinger, macd, rsi, er, kd, regimeOf, ER_RANGE, ER_TREND };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Indicators = api;
 })(typeof window !== 'undefined' ? window : globalThis);

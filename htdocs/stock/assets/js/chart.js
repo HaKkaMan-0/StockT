@@ -30,6 +30,7 @@
       rightPriceScale: { borderColor: '#2a3140', minimumWidth: 72 },
       timeScale: { borderColor: '#2a3140', timeVisible, secondsVisible: false, rightOffset: 4 },
       crosshair: { mode: LWC.CrosshairMode.Normal },
+      handleScroll: { vertTouchDrag: false }, // 手機上下滑交給頁面捲動
       localization: { locale: 'zh-TW' },
     };
   }
@@ -62,7 +63,7 @@
     rsi: {
       label: 'RSI 14',
       create(chart) {
-        const line = chart.addLineSeries(lineOpts(C.rsi));
+        const line = chart.addLineSeries(lineOpts(C.rsi, { autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }) }));
         line.createPriceLine({ price: 70, color: '#555d6b', lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
         line.createPriceLine({ price: 30, color: '#555d6b', lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
         return { line };
@@ -90,14 +91,19 @@
       },
     },
     er: {
-      label: 'ER 10',
+      label: 'ER 20',
       create(chart) {
-        return { line: chart.addLineSeries(lineOpts(C.er)) };
+        // 跟插件一樣：固定 0～1，畫出盤整（0.25）與趨勢（0.45）門檻
+        const line = chart.addLineSeries(lineOpts(C.er, { autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 1 } }) }));
+        line.createPriceLine({ price: I.ER_RANGE, color: '#e9a84c', lineStyle: 2, lineWidth: 1, axisLabelVisible: true, title: '' });
+        line.createPriceLine({ price: I.ER_TREND, color: UP, lineStyle: 2, lineWidth: 1, axisLabelVisible: true, title: '' });
+        return { line };
       },
       fill(s, t, bars) {
-        const r = I.er(bars.map((b) => b.close), 10);
+        const r = I.er(bars.map((b) => b.close), 20);
         s.line.setData(toLine(t, r));
-        return (i) => `ER ${fmt(r[i], 2)}`;
+        const name = { range: '盤整', trend: '趨勢', neutral: '中性' };
+        return (i) => `ER ${fmt(r[i], 2)}  ${r[i] === null ? '' : name[I.regimeOf(r[i])]}`;
       },
     },
   };
