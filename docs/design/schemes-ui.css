@@ -1,0 +1,18 @@
+.topbar{background:var(--band);color:var(--band-text);border-bottom-color:transparent}
+.topbar a,.topbar .brand,.topbar .user span{color:var(--band-text)}
+.topbar .muted,.topbar .brand .muted{color:var(--band-text-2)}
+.topbar .btn{background:var(--panel);color:var(--text);border-color:transparent}
+.topbar .btn:hover{border-color:var(--text-2)}
+.topbar .ds,.topbar .badge,.topbar .status>*{background:var(--panel)}
+.btn.primary,.btn.pri{color:var(--accent-text)}
+.scheme-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-top:8px}
+.scheme-pick label{display:block;margin:0;cursor:pointer;color:var(--text)}
+.scheme-pick input{position:absolute;opacity:0;width:1px;height:1px}
+.scheme-card{display:block;border:1px solid var(--line-2);border-radius:var(--r-panel);overflow:hidden;background:var(--panel)}
+.scheme-card .sc-band{display:block;height:28px;padding:5px 10px;font-weight:700;font-size:13px}
+.scheme-card .sc-body{display:flex;gap:6px;padding:8px 10px}
+.scheme-card .sc-body i{width:20px;height:20px;border-radius:50%;border:1px solid rgba(128,128,128,.35)}
+.scheme-card .sc-name{display:block;padding:0 10px;font-weight:600}
+.scheme-card .sc-desc{display:block;padding:2px 10px 10px;font-size:12px;color:var(--text-2)}
+.scheme-pick input:checked+.scheme-card{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.scheme-pick input:focus-visible+.scheme-card{outline:2px solid var(--accent);outline-offset:2px}

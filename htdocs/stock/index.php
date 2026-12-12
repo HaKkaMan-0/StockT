@@ -9,7 +9,7 @@ if (current_user_id() === null) {
 }
 $csrf = csrf_token();
 $username = $_SESSION['username'] ?? '';
-$v = '20261212b'; // 靜態檔版本，改版時更新避免瀏覽器快取舊檔
+$v = '20261212c'; // 靜態檔版本，改版時更新避免瀏覽器快取舊檔
 ?>
 <!DOCTYPE html>
 <html lang="zh-Hant">
@@ -19,7 +19,7 @@ $v = '20261212b'; // 靜態檔版本，改版時更新避免瀏覽器快取舊�
 <meta name="csrf-token" content="<?= h($csrf) ?>">
 <title>台股看盤與模擬下單</title>
 <link rel="stylesheet" href="assets/css/style.css?v=<?= $v ?>">
-<script>/* 主題先套上，避免閃一下深色 */document.documentElement.setAttribute('data-theme', localStorage.getItem('stockt.theme') === 'light' ? 'light' : 'dark');</script>
+<script>/* 主題與配色先套上，避免閃一下 */(function(d,s){var t=s.getItem('stockt.theme'),c=s.getItem('stockt.scheme');d.setAttribute('data-theme',t==='light'?'light':'dark');d.setAttribute('data-scheme',/^(gold|night|sea|paper|neon)$/.test(c)?c:'gold');})(document.documentElement,localStorage);</script>
 </head>
 <body>
 <header class="topbar">

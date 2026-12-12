@@ -100,8 +100,8 @@ $registerUrl = 'register.php?code=';
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>設定｜台股看盤與模擬下單</title>
-<link rel="stylesheet" href="assets/css/style.css">
-<script>document.documentElement.setAttribute('data-theme', localStorage.getItem('stockt.theme') === 'light' ? 'light' : 'dark');</script>
+<link rel="stylesheet" href="assets/css/style.css?v=20261212c">
+<script>/* 主題與配色先套上，避免閃一下 */(function(d,s){var t=s.getItem('stockt.theme'),c=s.getItem('stockt.scheme');d.setAttribute('data-theme',t==='light'?'light':'dark');d.setAttribute('data-scheme',/^(gold|night|sea|paper|neon)$/.test(c)?c:'gold');})(document.documentElement,localStorage);</script>
 </head>
 <body>
 <header class="topbar">
@@ -120,6 +120,17 @@ $registerUrl = 'register.php?code=';
   <?php endif; ?>
   <?php if ($msg !== ''): ?><div class="notice ok"><?= h($msg) ?></div><?php endif; ?>
   <?php if ($error !== ''): ?><div class="alert"><?= h($error) ?></div><?php endif; ?>
+
+  <section class="panel" id="appearance">
+    <h2>外觀</h2>
+    <div class="muted tiny">選了馬上套用，存在這台裝置的瀏覽器。紅漲綠跌在每套都一樣。</div>
+    <label>明暗</label>
+    <div class="seg" role="radiogroup" aria-label="明暗">
+      <button type="button" data-theme-pick="dark">深色</button><button type="button" data-theme-pick="light">淺色</button>
+    </div>
+    <label>配色方案</label>
+    <div class="scheme-pick" id="scheme-pick" role="radiogroup" aria-label="配色方案"></div>
+  </section>
 
   <section class="panel">
     <h2>富果行情金鑰</h2>
@@ -209,5 +220,36 @@ $registerUrl = 'register.php?code=';
     <?php endif; ?>
   </section>
 </main>
+<script src="assets/js/chart-theme.js?v=20261212c"></script>
+<script>
+// 外觀：明暗與五套配色（美術總監配色方案 v2）。存在這台裝置的 localStorage：stockt.theme、stockt.scheme
+(function () {
+  const root = document.documentElement, box = document.getElementById('scheme-pick');
+  const S = window.StockTChart.SCHEMES, theme = () => (root.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  function render() {
+    const cur = window.StockTChart.currentScheme();
+    box.innerHTML = Object.entries(S).map(([id, s]) => {
+      const [bg, band, up, dn, ink] = s.swatch[theme()];
+      return `<label><input type="radio" name="scheme" value="${id}"${id === cur ? ' checked' : ''}>`
+        + `<span class="scheme-card"><span class="sc-band" style="background:${band};color:${ink}">StockT</span>`
+        + `<span class="sc-body" style="background:${bg}"><i style="background:${band}"></i><i style="background:${up}"></i><i style="background:${dn}"></i></span>`
+        + `<span class="sc-name">${esc(s.name)}</span><span class="sc-desc">${esc(s.desc)}</span></span></label>`;
+    }).join('');
+    document.querySelectorAll('[data-theme-pick]').forEach((b) => b.classList.toggle('active', b.dataset.themePick === theme()));
+  }
+  box.addEventListener('change', (e) => {
+    if (e.target.name !== 'scheme') return;
+    root.setAttribute('data-scheme', e.target.value);
+    localStorage.setItem('stockt.scheme', e.target.value);
+  });
+  document.querySelectorAll('[data-theme-pick]').forEach((b) => b.addEventListener('click', () => {
+    root.setAttribute('data-theme', b.dataset.themePick);
+    localStorage.setItem('stockt.theme', b.dataset.themePick);
+    render();
+  }));
+  render();
+})();
+</script>
 </body>
 </html>

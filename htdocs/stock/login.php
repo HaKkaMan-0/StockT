@@ -38,8 +38,8 @@ $csrf = csrf_token();
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登入｜台股看盤與模擬下單</title>
-<link rel="stylesheet" href="assets/css/style.css">
-<script>document.documentElement.setAttribute('data-theme', localStorage.getItem('stockt.theme') === 'light' ? 'light' : 'dark');</script>
+<link rel="stylesheet" href="assets/css/style.css?v=20261212c">
+<script>/* 主題與配色先套上，避免閃一下 */(function(d,s){var t=s.getItem('stockt.theme'),c=s.getItem('stockt.scheme');d.setAttribute('data-theme',t==='light'?'light':'dark');d.setAttribute('data-scheme',/^(gold|night|sea|paper|neon)$/.test(c)?c:'gold');})(document.documentElement,localStorage);</script>
 </head>
 <body class="login-page">
 <form class="login-card" method="post" action="login.php" autocomplete="on">
