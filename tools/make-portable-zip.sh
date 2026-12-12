@@ -41,8 +41,8 @@ php -r '
 grep -q "$dbname" "$data/config.php" && grep -q "$key" "$data/config.php" || { echo "config.php 產生失敗" >&2; exit 1; }
 
 out=$(php stock_data/seed.php --data="$data" --yes --admin="$admin")
-# 資料庫收乾淨（不留 -wal、-shm）
-php -r '$p = new PDO("sqlite:" . $argv[1]); $p->exec("PRAGMA wal_checkpoint(TRUNCATE)"); $p->exec("PRAGMA journal_mode = DELETE");' "$data/$dbname"
+# 資料庫收乾淨：資料都寫回主檔，不留 -wal、-shm（維持 WAL 模式，網站同時讀寫才不會 database is locked）
+php -r '$p = new PDO("sqlite:" . $argv[1]); $p->exec("PRAGMA wal_checkpoint(TRUNCATE)"); if ($p->query("PRAGMA journal_mode")->fetchColumn() !== "wal") exit(1);' "$data/$dbname"
 rm -f "$data/$dbname-wal" "$data/$dbname-shm"
 
 password=$(printf '%s\n' "$out" | sed -nE 's/.*已建立管理員 [^，]+，密碼 ([A-Za-z0-9]+)（.*/\1/p')

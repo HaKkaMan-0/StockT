@@ -666,6 +666,6 @@ function engine_inline_tick(int $uid): void
         state_set("inline_state:$uid", json_encode($feed->exportState()));
         daily_expire();
     } catch (Throwable $e) {
-        error_log("[stock] 行情更新（網頁）使用者 $uid：" . $e->getMessage());
+        error_log("[stock] 行情更新（網頁）使用者 {$uid}：" . $e->getMessage());
     }
 }

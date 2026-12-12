@@ -49,11 +49,11 @@ function setup_error(string $title, string $detail): never
     http_response_code(500);
     if (str_contains($_SERVER['SCRIPT_NAME'] ?? '', '/api/') || PHP_SAPI === 'cli') {
         if (PHP_SAPI === 'cli') {
-            fwrite(STDERR, "$title：$detail\n");
+            fwrite(STDERR, "{$title}：{$detail}\n");
             exit(1);
         }
         header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => false, 'error' => "$title：$detail"], JSON_UNESCAPED_UNICODE);
+        echo json_encode(['ok' => false, 'error' => "{$title}：{$detail}"], JSON_UNESCAPED_UNICODE);
         exit;
     }
     header('Content-Type: text/html; charset=utf-8');
@@ -75,8 +75,12 @@ function db(): PDO
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_TIMEOUT => 5,
         ]);
-        $pdo->exec('PRAGMA foreign_keys = ON;');
         $pdo->exec('PRAGMA busy_timeout = 5000;');
+        // WAL：讀寫可以同時進行（看盤頁同時有好幾個請求，網頁順便跑行情時也要寫）。設定會存在資料庫檔，只有第一次真的切換
+        if (strtolower((string)$pdo->query('PRAGMA journal_mode')->fetchColumn()) !== 'wal') {
+            $pdo->exec('PRAGMA journal_mode = WAL;');
+        }
+        $pdo->exec('PRAGMA foreign_keys = ON;');
     }
     return $pdo;
 }
