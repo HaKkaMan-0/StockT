@@ -3,7 +3,7 @@ Modules.register('positions', {
   title: '持倉損益',
   mount(body) {
     const { el, money, signed, tone, price } = U;
-    const table = el('table', { class: 'grid-table' });
+    const table = el('table', { class: 't' });
     body.append(table);
     function render(rows) {
       const head = el('thead', {}, el('tr', {}, ...['代號', '名稱', '股數', '均價', '現價', '市值', '未實現', '報酬率', '已實現'].map((h) => el('th', {}, h))));

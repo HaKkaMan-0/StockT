@@ -5,22 +5,22 @@
 (function () {
   'use strict';
   const I = window.Indicators;
-  const UP = '#ef5350';
-  const DOWN = '#26a69a';
-  const TEXT = '#9aa4b2';
   const AXIS_W = 64;
+  // 配色跟美術規範（StockTChart.PALETTE），換主題要重畫（theme-mapping.md 第 4 節）
+  const P = () => window.StockTChart.PALETTE[KChart.theme()];
+  const S = (i) => P().series[i];
 
   const DEFS = {
     MACD: {
-      calc: (b) => { const m = I.macd(b.map((x) => x.close)); return { lines: [['DIF', m.dif, '#4fc3f7'], ['DEA', m.dea, '#ffb74d']], hist: m.hist }; },
+      calc: (b) => { const m = I.macd(b.map((x) => x.close)); return { lines: [['DIF', m.dif, S(0)], ['DEA', m.dea, S(1)]], hist: m.hist }; },
       refs: [0],
     },
-    RSI: { calc: (b) => ({ lines: [['RSI', I.rsi(b.map((x) => x.close), 14), '#ce93d8']] }), range: [0, 100], refs: [70, 30] },
+    RSI: { calc: (b) => ({ lines: [['RSI', I.rsi(b.map((x) => x.close), 14), S(2)]] }), range: [0, 100], refs: [70, 30] },
     KD: {
-      calc: (b) => { const r = I.kd(b.map((x) => x.high), b.map((x) => x.low), b.map((x) => x.close), 9, 3, 3); return { lines: [['K', r.k, '#4fc3f7'], ['D', r.d, '#ffb74d']] }; },
+      calc: (b) => { const r = I.kd(b.map((x) => x.high), b.map((x) => x.low), b.map((x) => x.close), 9, 3, 3); return { lines: [['K', r.k, S(0)], ['D', r.d, S(1)]] }; },
       range: [0, 100], refs: [80, 20],
     },
-    ER: { calc: (b) => ({ lines: [['ER', I.er(b.map((x) => x.close), 20), '#80cbc4']] }), range: [0, 1], refs: [0.25, 0.45] },
+    ER: { calc: (b) => ({ lines: [['ER', I.er(b.map((x) => x.close), 20), S(3)]] }), range: [0, 1], refs: [0.25, 0.45] },
   };
 
   Modules.register('indicator', {
@@ -37,7 +37,7 @@
 
       let cache = { key: null, data: null };
       function series(bars) {
-        const key = `${kind}|${bars.length}|${bars[0]?.timestamp}|${bars[bars.length - 1]?.close}`;
+        const key = `${kind}|${KChart.theme()}|${bars.length}|${bars[0]?.timestamp}|${bars[bars.length - 1]?.close}`;
         if (cache.key !== key) cache = { key, data: DEFS[kind].calc(bars) };
         return cache.data;
       }
@@ -58,7 +58,7 @@
         const main = Store.get('mainChart');
         const bars = main?.kc?.bars || [];
         if (!main || bars.length < 2) {
-          g.fillStyle = TEXT;
+          g.fillStyle = P().text2;
           g.fillText(main ? '等待 K 線資料…' : '版面上需要有 K 線圖', 8, 20);
           legend.textContent = '';
           return;
@@ -97,9 +97,9 @@
         const y = (v) => bottom - ((v - lo) / (hi - lo)) * (bottom - top);
 
         // 參考線與右側刻度
-        g.strokeStyle = '#2a3140';
+        g.strokeStyle = P().line;
         g.setLineDash([3, 3]);
-        g.fillStyle = TEXT;
+        g.fillStyle = P().text2;
         for (const r of def.refs || []) {
           if (r < lo || r > hi) continue;
           g.beginPath(); g.moveTo(0, y(r)); g.lineTo(plotW, y(r)); g.stroke();
@@ -108,7 +108,7 @@
         g.setLineDash([]);
         g.fillText(hi.toFixed(def.range ? 0 : 2), plotW + 6, top + 8);
         g.fillText(lo.toFixed(def.range ? 0 : 2), plotW + 6, bottom);
-        g.strokeStyle = '#2a3140';
+        g.strokeStyle = P().line;
         g.beginPath(); g.moveTo(plotW + 0.5, 0); g.lineTo(plotW + 0.5, H); g.stroke();
 
         // MACD 柱
@@ -117,7 +117,7 @@
           for (let i = from; i < to; i++) {
             const v = d.hist[i];
             if (v === null) continue;
-            g.fillStyle = v >= 0 ? UP : DOWN;
+            g.fillStyle = v >= 0 ? P().up : P().down;
             const y0 = y(0);
             g.fillRect(xs[i] - barW / 2, Math.min(y0, y(v)), barW, Math.abs(y(v) - y0) || 1);
           }
@@ -138,7 +138,7 @@
         const cross = Store.get('mainCross');
         const at = cross !== null && cross !== undefined && xs[cross] !== undefined ? cross : bars.length - 1;
         if (cross !== null && cross !== undefined && xs[cross] !== undefined) {
-          g.strokeStyle = '#5d6675';
+          g.strokeStyle = P().text3;
           g.setLineDash([4, 3]);
           g.beginPath(); g.moveTo(xs[cross], 0); g.lineTo(xs[cross], H); g.stroke();
           g.setLineDash([]);
@@ -150,7 +150,7 @@
 
       let raf = 0;
       const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(paint); };
-      const offs = [Store.on('mainChart', schedule), Store.on('mainCross', schedule)];
+      const offs = [Store.on('mainChart', schedule), Store.on('mainCross', schedule), Store.on('theme', schedule)];
       const ro = new ResizeObserver(schedule);
       ro.observe(canvas);
       schedule();

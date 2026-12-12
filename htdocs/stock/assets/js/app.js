@@ -28,14 +28,35 @@
     Store.set('quote', d.quote);
   });
 
-  // 頂端狀態列
+  // 頂端狀態列（美術規範：正常時不顯示「即時」；盤中用 .ds.live）
   const statusBox = document.getElementById('status');
+  const feed = document.getElementById('status-banner');
   Store.on('status', (s) => {
-    const items = [el('span', { class: 'badge' + (s.market_open ? ' live' : '') }, s.market_open ? '盤中' : s.order_window ? '盤前收單' : '休市')];
-    if (!s.worker_alive) items.push(el('span', { class: 'badge warn', title: '請在命令列執行 php stock_data/worker.php' }, 'worker 沒在跑，資料不會更新'));
+    const items = [s.market_open ? el('span', { class: 'ds live' }, '盤中') : el('span', { class: 'muted tiny' }, s.order_window ? '盤前收單' : '休市')];
     if (s.key_error) items.push(el('a', { class: 'badge warn', href: 'settings.php' }, s.key_error));
-    if (s.source === 'mock') items.push(el('a', { class: 'badge', href: 'settings.php', title: '到設定填富果金鑰改用真實行情' }, '模擬行情'));
     statusBox.replaceChildren(...items);
+    // worker 停止：頁面頂端整條橫幅（手機 sticky），各模組不再各自顯示延遲標籤
+    const down = s.worker_alive === false;
+    if (down !== Store.get('feedDown')) Store.set('feedDown', down);
+    feed.className = down ? 'feed-down' : '';
+    feed.replaceChildren(...(down ? [
+      el('b', {}, '行情程式停止'),
+      el('span', {}, '報價與 K 線不會更新，暫停下單（撤單照常）。'),
+      el('span', {}, '請在命令列執行 php stock_data/worker.php'),
+    ] : []));
+  });
+
+  // 深色／淺色主題（按鈕顯示要切換過去的那個）
+  const themeBtn = document.getElementById('theme-toggle');
+  const labelTheme = () => { themeBtn.textContent = KChart.theme() === 'light' ? '深色' : '淺色'; };
+  Store.set('theme', KChart.theme());
+  labelTheme();
+  themeBtn.addEventListener('click', () => {
+    const next = KChart.theme() === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('stockt.theme', next);
+    Store.set('theme', next);
+    labelTheme();
   });
 
   Layout.init(document.getElementById('grid')).catch((e) => {

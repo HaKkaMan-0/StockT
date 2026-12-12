@@ -101,6 +101,7 @@ $registerUrl = 'register.php?code=';
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>設定｜台股看盤與模擬下單</title>
 <link rel="stylesheet" href="assets/css/style.css">
+<script>document.documentElement.setAttribute('data-theme', localStorage.getItem('stockt.theme') === 'light' ? 'light' : 'dark');</script>
 </head>
 <body>
 <header class="topbar">
@@ -189,7 +190,7 @@ $registerUrl = 'register.php?code=';
       <button class="btn" type="submit">產生邀請碼</button>
     </form>
     <?php if ($invites): ?>
-      <table class="grid-table plain">
+      <table class="t">
         <thead><tr><th>邀請碼</th><th>狀態</th><th>期限</th></tr></thead>
         <tbody>
         <?php foreach ($invites as $i): ?>

@@ -97,6 +97,15 @@ tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺
 指標用 KLineChart 的 `registerIndicator` 註冊，演算法來自 Pulse 插件（`indicators.js`，`tests/indicators.test.js` 逐點比對）：
 主圖 `TW_MA`（5/10/20/60）、`PULSE_EMA`（20/50）、`PULSE_BOLL`（20, 2σ）；副圖 `PULSE_MACD`（12/26/9）、`PULSE_RSI`（14，Wilder）、`TW_KD`（9/3/3）、`PULSE_ER`（20，門檻 0.25／0.45）。
 
+## 視覺規範
+
+配色、字型、資料狀態樣式依美術總監規範（原檔在 [`docs/design/`](docs/design/)）：
+- `style.css` 開頭的 `:root`（深色）與 `[data-theme=light]`（淺色）是唯一的色碼來源，其他地方只用變數；頂端「淺色／深色」按鈕切換，記在瀏覽器。
+- 買賣按鈕用 `--buy`／`--sell`（白字對比 5.32／5.04）；`--up`／`--down` 只當文字色。
+- 圖表樣式由 `assets/js/chart-theme.js`（`StockTChart.styles()`）產生；指標線用系列色 s1–s4；分 K、4H 的第 1 格現價線和昨收比。
+- 資料狀態：worker 停止 → 頁面頂端整條橫幅；報價延遲 → 「延遲 · HH:MM 更新」；沒有富果金鑰 → 代號旁「模擬行情」。正常時不顯示「即時」。
+- 負號用「−」，漲跌帶 ▲▼，價格小數位跟升降單位走。
+
 ## 看盤版面
 
 預設 9 個模組（商品資訊列、五檔、刻度切換、K 線圖、下單區、指標副圖、帳戶資產、持倉損益、委託／成交），自選股從模組庫加入（手機預設有）。寬度 < 768px 用手機版面。
@@ -134,6 +143,7 @@ php tests/market_test.php    # 時段、漲跌停、證交所解析、K 線合�
 php tests/layout_test.php    # 版面驗證、多圖分割設定
 php tests/trade_test.php     # 撮合規則（各時段、盤前開盤價、零股、ETF、失效、手算損益）
 node tests/indicators.test.js
+node tests/theme_test.js        # 沒有寫死的色碼、買賣按鈕對比、圖表主題
 cd tests && npm install && cd .. && php tests/worker_test.php   # 用假富果伺服器跑真的 worker（WebSocket、優先順序、上限、金鑰錯誤）
 ```
 

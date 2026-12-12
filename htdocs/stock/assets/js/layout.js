@@ -110,6 +110,7 @@
     if (def) {
       const ctx = {
         device: L.device,
+        head: $('.mod-head', el),
         opts: clone(it.opts || {}),
         saveOpts(opts) {
           it.opts = clone(opts);

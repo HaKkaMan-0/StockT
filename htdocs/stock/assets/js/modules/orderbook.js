@@ -1,8 +1,10 @@
 /* 五檔：買賣各五檔，量用長條表示。點價格帶入下單區。 */
 Modules.register('orderbook', {
   title: '五檔',
-  mount(body) {
+  mount(body, ctx) {
     const { el, price, tone } = U;
+    const staleTag = el('span', { class: 'ds stale', hidden: true });
+    ctx.head?.append(staleTag);
     const table = el('table', { class: 'book' });
     const foot = el('div', { class: 'book-foot muted tiny' });
     body.append(table, foot);
@@ -31,9 +33,11 @@ Modules.register('orderbook', {
       const sa = asks.reduce((s, a) => s + a.size, 0);
       const sb = bids.reduce((s, b) => s + b.size, 0);
       foot.textContent = q ? `委賣 ${sa.toLocaleString()}　委買 ${sb.toLocaleString()}` : '';
+      staleTag.hidden = !(q?.stale && !Store.get('feedDown'));
+      staleTag.textContent = q?.stale ? `延遲 · ${q.updated.slice(0, 5)} 更新` : '';
     }
-    const off = Store.on('quote', render);
+    const offs = [Store.on('quote', render), Store.on('feedDown', render)];
     render();
-    return { destroy: off };
+    return { destroy: () => { offs.forEach((f) => f()); staleTag.remove(); } };
   },
 });

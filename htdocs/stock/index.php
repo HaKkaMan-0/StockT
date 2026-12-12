@@ -9,7 +9,7 @@ if (current_user_id() === null) {
 }
 $csrf = csrf_token();
 $username = $_SESSION['username'] ?? '';
-$v = '20261212'; // 靜態檔版本，改版時更新避免瀏覽器快取舊檔
+$v = '20261212b'; // 靜態檔版本，改版時更新避免瀏覽器快取舊檔
 ?>
 <!DOCTYPE html>
 <html lang="zh-Hant">
@@ -19,12 +19,14 @@ $v = '20261212'; // 靜態檔版本，改版時更新避免瀏覽器快取舊檔
 <meta name="csrf-token" content="<?= h($csrf) ?>">
 <title>台股看盤與模擬下單</title>
 <link rel="stylesheet" href="assets/css/style.css?v=<?= $v ?>">
+<script>/* 主題先套上，避免閃一下深色 */document.documentElement.setAttribute('data-theme', localStorage.getItem('stockt.theme') === 'light' ? 'light' : 'dark');</script>
 </head>
 <body>
 <header class="topbar">
   <div class="brand">StockT <span class="muted">台股看盤 · 模擬下單</span></div>
-  <div id="status" class="status"></div>
+  <div id="status" class="status top-status"></div>
   <div class="top-actions">
+    <button type="button" class="btn small theme-toggle" id="theme-toggle" title="切換深色／淺色">淺色</button>
     <button type="button" class="btn small" id="layout-edit">編輯版面</button>
     <a class="btn small" href="settings.php">設定</a>
     <form method="post" action="logout.php" class="user">
@@ -34,6 +36,8 @@ $v = '20261212'; // 靜態檔版本，改版時更新避免瀏覽器快取舊檔
     </form>
   </div>
 </header>
+
+<div id="status-banner" role="alert"></div>
 
 <div id="layout-bar" class="layout-bar" hidden>
   <b>編輯版面</b>
@@ -59,6 +63,7 @@ $v = '20261212'; // 靜態檔版本，改版時更新避免瀏覽器快取舊檔
 <script src="assets/js/api.js?v=<?= $v ?>"></script>
 <script src="assets/js/store.js?v=<?= $v ?>"></script>
 <script src="assets/js/poller.js?v=<?= $v ?>"></script>
+<script src="assets/js/chart-theme.js?v=<?= $v ?>"></script>
 <script src="assets/js/kchart.js?v=<?= $v ?>"></script>
 <script src="assets/js/trading.js?v=<?= $v ?>"></script>
 <script src="assets/js/layout.js?v=<?= $v ?>"></script>

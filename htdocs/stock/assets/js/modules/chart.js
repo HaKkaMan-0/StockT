@@ -170,7 +170,10 @@
       /** 第 1 格：每 3 秒的報價更新最後一根（只在盤中） */
       function onQuote(q) {
         const p = panes[0];
-        if (!p || !q || q.price === null || !Store.get('status')?.market_open || !p.loadedKey) return;
+        if (!p || !q || !p.loadedKey) return;
+        // 分 K、4H：現價線和昨收比；日 K、週 K 用 K 棒自己的比法（美術規範）
+        p.kc.setPrevClose(['D', 'W'].includes(p.tf()) ? null : q.prev_close);
+        if (q.price === null || !Store.get('status')?.market_open) return;
         const bars = p.kc.bars;
         const last = bars[bars.length - 1];
         const start = periodStart(p.tf(), q.fetched_at * 1000);
@@ -205,6 +208,7 @@
         Store.on('symbol', () => panes[0] && reload(panes[0])),
         Store.on('tf', () => panes[0] && reload(panes[0])),
         Store.on('quote', onQuote),
+        Store.on('theme', () => panes.forEach((p) => p.kc.applyTheme())),
       ];
       build();
 

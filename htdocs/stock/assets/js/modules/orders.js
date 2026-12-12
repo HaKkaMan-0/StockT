@@ -7,7 +7,7 @@ Modules.register('orders', {
     const tabs = el('div', { class: 'seg small' },
       el('button', { type: 'button', dataset: { t: 'orders' }, onclick: () => { tab = 'orders'; render(); } }, '委託'),
       el('button', { type: 'button', dataset: { t: 'fills' }, onclick: () => { tab = 'fills'; render(); } }, '成交'));
-    const table = el('table', { class: 'grid-table' });
+    const table = el('table', { class: 't' });
     body.append(el('div', { class: 'pad-x' }, tabs), table);
     const STATUS = { PENDING: '委託中', PARTIAL: '部分成交', FILLED: '已成交', CANCELLED: '已撤單', EXPIRED: '已失效' };
     const qty = (n) => (n >= 1000 && n % 1000 === 0 ? `${n / 1000} 張` : `${n} 股`);

@@ -40,6 +40,7 @@ $csrf = csrf_token();
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>註冊｜台股看盤與模擬下單</title>
 <link rel="stylesheet" href="assets/css/style.css">
+<script>document.documentElement.setAttribute('data-theme', localStorage.getItem('stockt.theme') === 'light' ? 'light' : 'dark');</script>
 </head>
 <body class="login-page">
 <form class="login-card" method="post" action="register.php" autocomplete="on">
