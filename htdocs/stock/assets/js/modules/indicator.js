@@ -37,7 +37,7 @@
 
       let cache = { key: null, data: null };
       function series(bars) {
-        const key = `${kind}|${KChart.theme()}|${bars.length}|${bars[0]?.timestamp}|${bars[bars.length - 1]?.close}`;
+        const key = `${kind}|${KChart.theme()}|${window.StockTChart.currentScheme()}|${bars.length}|${bars[0]?.timestamp}|${bars[bars.length - 1]?.close}`;
         if (cache.key !== key) cache = { key, data: DEFS[kind].calc(bars) };
         return cache.data;
       }
