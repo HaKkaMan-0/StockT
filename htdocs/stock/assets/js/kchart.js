@@ -148,7 +148,8 @@
     60: { type: 'minute', span: 60 }, 240: { type: 'hour', span: 4 }, D: { type: 'day', span: 1 }, W: { type: 'week', span: 1 },
   };
   const TF_LABEL = { 1: '1分', 5: '5分', 15: '15分', 60: '60分', 240: '4H', D: '日', W: '週' };
-  const precisionOf = (p) => (p >= 1000 ? 0 : p >= 50 ? 1 : 2);
+  // 小數位跟升降單位走（審查 D2）：500–999 元 0 位、ETF 2 位
+  const precisionOf = (p, sym) => U.decimals(p, sym);
 
   /** compact：多圖分割的小格子，不畫成交量、圖例只在滑鼠移上去時顯示 */
   function create(el, { onRange, onCrosshair, compact = false } = {}) {
@@ -182,7 +183,7 @@
       load(symbol, tf, list) {
         bars = list;
         const last = list.length ? list[list.length - 1].close : 100;
-        chart.setSymbol({ ticker: `${symbol}|${tf}|${Date.now()}`, pricePrecision: precisionOf(last), volumePrecision: 0 });
+        chart.setSymbol({ ticker: `${symbol}|${tf}|${Date.now()}`, pricePrecision: precisionOf(last, symbol), volumePrecision: 0 });
         chart.setPeriod(PERIODS[tf]);
       },
       push(bar) {

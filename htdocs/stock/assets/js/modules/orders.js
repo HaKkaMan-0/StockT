@@ -20,8 +20,8 @@ Modules.register('orders', {
         const list = (rows || []).map((o) => el('tr', { class: ['FILLED', 'PENDING', 'PARTIAL'].includes(o.status) ? '' : 'dim' },
           el('td', {}, time(o.created_at)), el('td', {}, `${o.symbol} ${o.name || ''}`),
           el('td', { class: o.side === 'B' ? 'up' : 'down' }, o.side === 'B' ? '買' : '賣'),
-          el('td', {}, o.type === 'MARKET' ? '市價' : price(o.price)), el('td', {}, qty(o.qty_shares)),
-          el('td', {}, STATUS[o.status] || o.status), el('td', {}, o.fill_price === null ? '' : price(o.fill_price)),
+          el('td', {}, o.type === 'MARKET' ? '市價' : price(o.price, o.symbol)), el('td', {}, qty(o.qty_shares)),
+          el('td', {}, STATUS[o.status] || o.status), el('td', {}, o.fill_price === null ? '' : price(o.fill_price, o.symbol)),
           el('td', {}, ['PENDING', 'PARTIAL'].includes(o.status) ? el('button', { class: 'btn small', type: 'button', onclick: async () => {
             try { await API.post('orders.php', { action: 'cancel', order_id: o.id }); } catch (e) { alert(e.message); }
             Trading.refresh();
@@ -33,7 +33,7 @@ Modules.register('orders', {
         const list = (rows || []).map((f) => el('tr', {},
           el('td', {}, time(f.filled_at)), el('td', {}, `${f.symbol} ${f.name || ''}`),
           el('td', { class: f.side === 'B' ? 'up' : 'down' }, f.side === 'B' ? '買' : '賣'),
-          el('td', {}, price(f.price)), el('td', {}, qty(f.qty_shares)), el('td', {}, money(f.price * f.qty_shares)),
+          el('td', {}, price(f.price, f.symbol)), el('td', {}, qty(f.qty_shares)), el('td', {}, money(f.price * f.qty_shares)),
           el('td', {}, money(f.fee)), el('td', {}, money(f.tax))));
         table.replaceChildren(el('thead', {}, el('tr', {}, ...['時間', '股票', '買賣', '成交價', '數量', '金額', '手續費', '證交稅'].map((h) => el('th', {}, h)))),
           el('tbody', {}, list.length ? list : el('tr', {}, el('td', { colspan: 8, class: 'muted center' }, rows ? '今天沒有成交' : '載入中…'))));

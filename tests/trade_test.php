@@ -201,6 +201,26 @@ check('撤單後不再計入', reserved_cash(1), 0);
 check('賣單不圈存', (int)place('S', 'LIMIT', 109, 1000)['reserved'], 0);
 db()->exec("UPDATE orders SET status = 'CANCELLED' WHERE status = 'PENDING'");
 
+echo "市價單拿不到價格（審查 T1）\n";
+at('10:00', '2026-12-11');
+write_quote(1, '2603', ['price' => null, 'prev_close' => 100.0, 'bids' => [], 'asks' => []], 'mock');
+$before = (int)db()->query('SELECT COUNT(*) FROM orders')->fetchColumn();
+throws('沒有五檔也沒有最新價 → 市價賣拒單', fn() => place('S', 'MARKET', null, 1000), '沒有可成交的價格');
+throws('市價買也拒單', fn() => place('B', 'MARKET', null, 1000), '沒有可成交的價格');
+check('拒單不寫入、不留 PENDING', (int)db()->query('SELECT COUNT(*) FROM orders')->fetchColumn(), $before);
+// 就算資料庫裡有殘留的市價掛單，撮合也不能用 0 元成交
+db()->prepare("INSERT INTO orders (user_id, symbol, side, type, price, qty_shares, status, created_at, updated_at) VALUES (1, '2603', 'S', 'MARKET', NULL, 1000, 'PENDING', ?, ?)")->execute([now_local(), now_local()]);
+check('撮合跳過市價與沒有價格的單', match_user_symbol(1, '2603', q('2603', 100, 100, 100.5), 100.0), 0);
+check('沒有 0 元成交', (int)db()->query('SELECT COUNT(*) FROM fills WHERE price <= 0')->fetchColumn(), 0);
+db()->exec("DELETE FROM orders WHERE type = 'MARKET' AND status = 'PENDING'");
+
+echo "ETF 限價（審查 S1）\n";
+q('0050', 190, 190, 190.05, 190, 191.30);
+$o = place('B', 'LIMIT', 190.05, 1000, '0050');
+check('0050 @190.05 可以下單', $o['status'], 'FILLED');
+throws('0050 超過漲停 210.40', fn() => place('B', 'LIMIT', 210.45, 1000, '0050'), '210.4');
+place('S', 'MARKET', null, 1000, '0050');
+
 echo "已實現損益（手算）\n";
 write_quote(2, '2603', ['price' => 100.0, 'prev_close' => 100.0, 'open' => 100.0, 'bids' => [['price' => 100, 'size' => 1]], 'asks' => [['price' => 100, 'size' => 1]]], 'mock');
 place('B', 'MARKET', null, 1000, '2603', 2);                 // 成本 100,000 + 142 = 100,142

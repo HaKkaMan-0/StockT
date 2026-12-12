@@ -27,8 +27,9 @@ Modules.register('order', {
     const stepPrice = (dir) => {
       const q = Store.get('quote');
       let p = parseFloat(priceIn.value) || q?.price || 0;
-      const t = dir > 0 ? U.tickSize(p) : U.tickSize(p - 1e-9);
-      p = U.roundTick(Math.max(0.01, p + dir * t));
+      const sym = Store.get('symbol');
+      const t = dir > 0 ? U.tickSize(p, sym) : U.tickSize(p - 1e-9, sym);
+      p = U.roundTick(Math.max(0.01, p + dir * t), sym);
       if (q?.limit_up) p = Math.min(p, q.limit_up);
       if (q?.limit_down) p = Math.max(p, q.limit_down);
       priceIn.value = p;
@@ -59,8 +60,7 @@ Modules.register('order', {
       const n = parseInt(qtyIn.value, 10) || 0;
       return st.board === 'lot' ? n * 1000 : n;
     }
-    const isEtf = (s) => /^00/.test(s || '');
-    const fee = (amount) => Math.max(Math.floor(amount * 0.001425 + 1e-9), st.board === 'odd' ? 1 : 20);
+        const fee = (amount) => Math.max(Math.floor(amount * 0.001425 + 1e-9), st.board === 'odd' ? 1 : 20);
 
     function sync() {
       if (st.board === 'odd' && st.type === 'MARKET') st.type = 'LIMIT';
@@ -76,7 +76,7 @@ Modules.register('order', {
       const sym = Store.get('symbol');
       const q = Store.get('quote');
       head.replaceChildren(el('b', {}, sym || ''), ' ', el('span', { class: 'muted' }, q?.name || Store.get('symbolName') || ''), ' ',
-        el('span', { class: U.tone(q?.change) }, fmtPrice(q?.price)));
+        el('span', { class: U.tone(q?.change) }, fmtPrice(q?.price, sym)));
       const acc = Store.get('account');
       const pos = (Store.get('positions') || []).find((p) => p.symbol === sym);
       info.textContent = st.side === 'B'
@@ -88,10 +88,10 @@ Modules.register('order', {
       if (!n || !p) { est.textContent = ''; return; }
       const amount = Math.round(p * n);
       const f = fee(amount);
-      const tax = st.side === 'S' ? Math.floor(amount * (isEtf(sym) ? 0.001 : 0.003) + 1e-9) : 0;
+      const tax = st.side === 'S' ? Math.floor(amount * (U.isEtf(sym) ? 0.001 : 0.003) + 1e-9) : 0;
       const total = st.side === 'B' ? amount + f : amount - f - tax;
       est.textContent = `${st.type === 'MARKET' ? '約 ' : ''}${money(amount)} 元｜手續費 ${money(f)}${tax ? `｜證交稅 ${money(tax)}` : ''}｜${st.side === 'B' ? '需' : '入帳'} ${money(total)} 元`
-        + (st.side === 'B' && st.type === 'MARKET' && q?.limit_up ? `（圈存以漲停 ${fmtPrice(q.limit_up)} 估）` : '');
+        + (st.side === 'B' && st.type === 'MARKET' && q?.limit_up ? `（圈存以漲停 ${fmtPrice(q.limit_up, sym)} 估）` : '');
     }
 
     async function onSubmit(e) {

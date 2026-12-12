@@ -27,14 +27,14 @@ Modules.register('quote', {
       const st = Store.get('status') || {};
       sym.textContent = Store.get('symbol') || '';
       name.textContent = q?.name || Store.get('symbolName') || '';
-      last.textContent = price(q?.price);
+      last.textContent = price(q?.price, q?.symbol);
       last.className = 'q-last ' + tone(q?.change);
       chg.textContent = q && q.change !== null ? `${signed(q.change, 2)}（${signed(q.change_pct, 2)}%）` : '';
       chg.className = 'q-chg ' + tone(q?.change);
       meta.replaceChildren(
-        ...[['開', q?.open], ['高', q?.high], ['低', q?.low], ['昨收', q?.prev_close]].map(([k, v]) => el('span', {}, k, ' ', el('b', {}, price(v)))),
+        ...[['開', q?.open], ['高', q?.high], ['低', q?.low], ['昨收', q?.prev_close]].map(([k, v]) => el('span', {}, k, ' ', el('b', {}, price(v, q?.symbol)))),
         el('span', {}, '量 ', el('b', {}, money(q?.volume)), ' 張'),
-        el('span', {}, '漲停 ', el('b', { class: 'up' }, price(q?.limit_up)), ' 跌停 ', el('b', { class: 'down' }, price(q?.limit_down))),
+        el('span', {}, '漲停 ', el('b', { class: 'up' }, price(q?.limit_up, q?.symbol)), ' 跌停 ', el('b', { class: 'down' }, price(q?.limit_down, q?.symbol))),
       );
       const b = [];
       if (q) b.push(el('span', { class: 'badge' + (q.stale ? ' warn' : '') }, q.stale ? `資料延遲（${q.updated}）` : `更新 ${q.updated}`));

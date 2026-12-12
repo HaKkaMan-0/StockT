@@ -19,7 +19,17 @@ $ready = fgets($pipes[1]);
 check('假富果伺服器啟動', trim((string)$ready), 'fake fugle ready');
 
 $pdo = db();
-$pdo->exec("INSERT INTO users (id, username, password_hash, created_at) VALUES (1, 'mock', 'x', 'x'), (2, 'fugle', 'x', 'x'), (3, 'badkey', 'x', 'x')");
+$pdo->exec("INSERT INTO users (id, username, password_hash, created_at) VALUES (1, 'mock', 'x', 'x'), (2, 'fugle', 'x', 'x'), (3, 'badkey', 'x', 'x'), (4, 'sector', 'x', 'x')");
+$pdo->prepare('UPDATE users SET fugle_key_enc = ? WHERE id = 4')->execute([encrypt_secret('GOODKEY0123456789')]);
+// 使用者 4 只追蹤一個板塊（12 檔，取成交值前 10），沒有其他畫面需求
+$ins = $pdo->prepare("INSERT INTO symbols (symbol, name, market, industry_code, type, updated_at) VALUES (?, ?, 'TSE', '24', 'EQUITY', 'x')");
+$dv = $pdo->prepare("INSERT INTO daily_value (date, symbol, trade_value, close) VALUES ('2026-12-01', ?, ?, 1)");
+for ($i = 0; $i < 12; $i++) {
+    $sym = (string)(3000 + $i);
+    $ins->execute([$sym, "半導體$i"]);
+    $dv->execute([$sym, 1000 - $i]);
+}
+$pdo->exec("INSERT INTO user_sectors (user_id, industry_code, sort) VALUES (4, '24', 0)");
 $pdo->prepare('UPDATE users SET fugle_key_enc = ? WHERE id = 2')->execute([encrypt_secret('GOODKEY0123456789')]);
 $pdo->prepare('UPDATE users SET fugle_key_enc = ? WHERE id = 3')->execute([encrypt_secret('WRONGKEY000000000')]);
 foreach ([[1, 'focus', '2330', ''], [1, 'candles', '2330', '5'], [1, 'candles', '2330', 'D'],
@@ -54,6 +64,18 @@ check('上限內優先：看盤那檔與 K 線先抓（3 次），自選股只�
 echo "金鑰錯誤的使用者\n";
 check('記錄金鑰無效', str_contains(state_get('keyerr:3')['value'] ?? '', '金鑰無效'), true);
 check('沒有報價', read_quote(3, '2330'), null);
+
+echo "板塊輪詢（審查 S2）\n";
+$sectorQuotes = fn() => (int)db()->query("SELECT COUNT(*) FROM quote_cache WHERE user_id = 4")->fetchColumn();
+check('額度 5 次：第一輪抓 5 檔代表股', $sectorQuotes(), 5);
+check('只抓成交值前 10（3010、3011 不在內）', (int)db()->query("SELECT COUNT(*) FROM quote_cache WHERE user_id = 4 AND symbol IN ('3010','3011')")->fetchColumn(), 0);
+// 清掉呼叫紀錄再跑一輪：要從沒輪到的接著抓，不是重抓前 5 檔
+db()->exec('DELETE FROM api_calls WHERE user_id = 4');
+$server = proc_open(['node', __DIR__ . '/fake_fugle.js'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+fgets($pipes[1]);
+shell_exec('STOCK_DATA_DIR=' . escapeshellarg($dir) . ' php ' . escapeshellarg(__DIR__ . '/../stock_data/worker.php') . ' --seconds=2 2>&1');
+proc_terminate($server);
+check('第二輪接著抓另外 5 檔（共 10 檔）', $sectorQuotes(), 10);
 
 echo "worker 心跳\n";
 check('心跳寫入', state_get('worker_heartbeat') !== null, true);

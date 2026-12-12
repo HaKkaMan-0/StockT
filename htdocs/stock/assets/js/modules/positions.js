@@ -10,7 +10,7 @@ Modules.register('positions', {
       const list = (rows || []).map((p) => el('tr', { class: 'click', title: '換成這檔', onclick: () => Store.set('symbol', p.symbol) },
         el('td', {}, p.symbol), el('td', {}, p.name),
         el('td', {}, p.shares.toLocaleString()), el('td', {}, Number(p.avg_cost).toFixed(2)),
-        el('td', { class: tone(p.change_pct) }, price(p.price), p.stale ? el('span', { class: 'muted', title: '報價延遲' }, ' ⚠') : null),
+        el('td', { class: tone(p.change_pct) }, price(p.price, p.symbol), p.stale ? el('span', { class: 'muted', title: '報價延遲' }, ' ⚠') : null),
         el('td', {}, money(p.market_value)),
         el('td', { class: tone(p.unrealized) }, signed(p.unrealized)),
         el('td', { class: tone(p.unrealized_pct) }, p.unrealized_pct === null ? '—' : signed(p.unrealized_pct, 2) + '%'),

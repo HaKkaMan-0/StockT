@@ -11,7 +11,8 @@
 //   - REST 輪詢，每人每分鐘上限 fugle_rate_limit（預設 55）次，優先順序：
 //       1. 有掛單的股票（順便撮合）
 //       2. 畫面上 K 線圖要的分 K（1 分 K 一檔一分鐘一次，5／15／60 分由它合成）、4H 的歷史 60 分 K
-//       3. 畫面上其他要報價的股票（自選股、持倉）
+//       3. 畫面上其他要報價的股票（自選股、持倉），每分鐘最多 20 次（審查 D3）
+//       4. 追蹤板塊的代表股（每個板塊 10 檔，最多 5 個板塊），用剩下的額度輪流更新（審查 S2）
 //   - 只抓最近 2 分鐘內畫面上有人要的資料（worker_requests）
 //   - 沒有富果金鑰的人：模擬行情（不呼叫富果）
 // 每天：13:30 未成交委託失效；14:30 後抓證交所 STOCK_DAY_ALL；離峰時段更新股票清單。
@@ -80,6 +81,27 @@ class UserFeed
     private int $wsBackoff = 5;
     private int $lastPing = 0;
     private array $last = [];            // "kind:symbol" => 上次抓的時間
+    private array $quoteCalls = [];      // 自選股／持倉報價的呼叫時間（每分鐘上限）
+    private int $sectorCursor = 0;       // 板塊輪詢：下一輪從哪一檔接著抓
+    private array $sectorList = [];
+    private int $sectorListAt = 0;
+
+    const QUOTE_BUDGET = 20;
+
+    /** 休市時板塊每天只補抓一次（讓開盤前也有昨收可看） */
+    private function sectorsSeededToday(): bool
+    {
+        $k = 'sector-seed:' . local_dt()->format('Y-m-d');
+        if (isset($this->last[$k])) {
+            return true;
+        }
+        $list = $this->sectorSymbols();
+        $done = $list && !array_filter($list, fn($s) => $this->due("q:$s", 43200));
+        if ($done) {
+            $this->last[$k] = now_ts();
+        }
+        return $done;
+    }
 
     public function __construct(public int $uid, public ?string $key)
     {
@@ -92,6 +114,11 @@ class UserFeed
 
     private function due(string $k, int $every): bool
     {
+        // 報價：記憶體沒有紀錄（例如 worker 剛重啟）就看快取的時間，不重抓剛抓過的、輪詢也能接著上次
+        if (!isset($this->last[$k]) && str_starts_with($k, 'q:')) {
+            $row = read_quote_row($this->uid, substr($k, 2));
+            $this->last[$k] = $row ? (int)$row['fetched_at'] : 0;
+        }
         return now_ts() - ($this->last[$k] ?? 0) >= $every;
     }
 
@@ -120,6 +147,44 @@ class UserFeed
         $pending = $st->fetchAll(PDO::FETCH_COLUMN);
         // 注意：數字代號當陣列鍵會變成整數，這裡轉回字串
         return [$focus, array_map('strval', $pending), $candles, array_map('strval', array_keys($quotes))];
+    }
+
+    /** 板塊代表股（10 分鐘重新整理一次清單），攤平成一串、去掉重複 */
+    public function sectorSymbols(): array
+    {
+        if (now_ts() - $this->sectorListAt >= 600) {
+            $this->sectorListAt = now_ts();
+            $flat = [];
+            foreach (sector_representatives($this->uid) as $sector) {
+                foreach ($sector['symbols'] as $sym) {
+                    $flat[$sym] = true;
+                }
+            }
+            $this->sectorList = array_map('strval', array_keys($flat));
+            $this->sectorCursor = 0;
+        }
+        return $this->sectorList;
+    }
+
+    /**
+     * 從游標開始輪流處理到期的板塊股；$fetch 回傳 false 代表額度用完，下一輪從這檔接著抓。
+     */
+    private function pollSectors(callable $fetch, int $every): void
+    {
+        $list = $this->sectorSymbols();
+        $n = count($list);
+        for ($i = 0; $i < $n; $i++) {
+            $idx = ($this->sectorCursor + $i) % $n;
+            $s = $list[$idx];
+            if (!$this->due("q:$s", $every)) {
+                continue;
+            }
+            if ($fetch($s) === false) {
+                $this->sectorCursor = $idx;
+                return;
+            }
+        }
+        $this->sectorCursor = 0;
     }
 
     public function tick(): void
@@ -156,6 +221,12 @@ class UserFeed
                 after_quote($this->uid, $s);
             }
         }
+        $this->pollSectors(function (string $s) {
+            write_quote($this->uid, $s, mock_quote($s), 'mock');
+            $this->mark("q:$s");
+            after_quote($this->uid, $s);
+            return true;
+        }, $open ? 60 : 600);
         foreach ($candles as $s => $tfs) {
             $s = (string)$s;
             if (array_intersect_key($tfs, ['1' => 1, '5' => 1, '15' => 1, '60' => 1, '240' => 1]) && $this->due("c:$s", $open ? 30 : 600)) {
@@ -224,11 +295,26 @@ class UserFeed
                 refresh_twse_daily($s);
             }
         }
-        // 3. 其他報價（自選股、持倉）：盤中 60 秒，休市 10 分鐘
+        // 3. 其他報價（自選股、持倉）：盤中 60 秒，休市 10 分鐘；每分鐘最多 20 次，留額度給掛單與板塊
+        $this->quoteCalls = array_values(array_filter($this->quoteCalls, fn($t) => $t > now_ts() - 60));
         foreach ($quotes as $s) {
+            if (count($this->quoteCalls) >= self::QUOTE_BUDGET) {
+                break;
+            }
             if ($s !== $focus && $this->due("q:$s", $open ? 60 : 600)) {
+                $this->quoteCalls[] = now_ts();
                 $this->restQuote($s);
             }
+        }
+        // 4. 板塊代表股：盤中每檔 60 秒一次，額度用完就停，下一輪從沒輪到的接著抓（RateLimited 會從這裡丟出去）
+        if ($open || !$this->sectorsSeededToday()) {
+            $this->pollSectors(function (string $s) {
+                if (rate_used($this->uid) >= (int)config('fugle_rate_limit')) {
+                    return false;
+                }
+                $this->restQuote($s);
+                return true;
+            }, $open ? 60 : 3600);
         }
     }
 

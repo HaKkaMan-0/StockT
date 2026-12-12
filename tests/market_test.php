@@ -24,6 +24,15 @@ check('跌停 前收 46.3 → 41.7（0.05 單位、往上取）', limit_down(46.
 check('漲停 前收 9.5 → 10.45', limit_up(9.5), 10.45);
 check('ETF 判斷', [is_etf('0050'), is_etf('2330')], [true, false]);
 
+echo "ETF 升降單位與漲跌停（審查 S1）\n";
+check('0050 @190.05 符合升降單位（ETF 50 元以上 0.05）', on_tick(190.05, '0050'), true);
+check('同樣價格的股票不符合（100–500 元 0.5）', on_tick(190.05, '2330'), false);
+check('00878 @20.01 符合（ETF 50 元以下 0.01）', on_tick(20.01, '00878'), true);
+check('2330 @1005 符合（1000 元以上 5）', on_tick(1005, '2330'), true);
+check('0050 前收 191.30 → 漲停 210.40', limit_up(191.30, '0050'), 210.4);
+check('0050 前收 191.30 → 跌停 172.20', limit_down(191.30, '0050'), 172.2);
+check('價格小數位跟升降單位（審查 D2）', [price_decimals(612, '2330'), price_decimals(190.05, '0050'), price_decimals(312.5, '2330'), price_decimals(1005, '2330')], [0, 2, 1, 0]);
+
 echo "民國日期\n";
 check('115/12/01', roc_to_iso('115/12/01'), '2026-12-01');
 check('1151201', roc_to_iso('1151201'), '2026-12-01');
@@ -94,6 +103,19 @@ rate_take(2);
 check('過一分鐘又可以呼叫', rate_used(2), 1);
 state_set('pause:2', (string)(now_ts() + 30));
 throws('收到 429 後暫停', fn() => rate_take(2), '429');
+
+echo "板塊代表股（審查 S2）\n";
+$pdo->exec("INSERT OR REPLACE INTO symbols (symbol, name, market, industry_code, type, updated_at) VALUES
+  ('2330','台積電','TSE','24','EQUITY','x'),('2303','聯電','TSE','24','EQUITY','x'),('2454','聯發科','TSE','24','EQUITY','x'),
+  ('2603','長榮','TSE','15','EQUITY','x'),('2609','陽明','TSE','15','EQUITY','x')");
+$pdo->exec("INSERT INTO user_sectors (user_id, industry_code, sort) VALUES (1, '15', 0), (1, '24', 1)");
+$pdo->exec("INSERT INTO daily_value (date, symbol, trade_value, close) VALUES
+  ('2026-12-08','2330',1,1),('2026-12-09','2330',900,1),('2026-12-09','2454',500,1),('2026-12-09','2303',700,1)");
+$reps = sector_representatives(1, 2);
+check('依使用者順序：航運在前', array_column($reps, 'code'), ['15', '24']);
+check('有成交值：取最近一天前 N 名', $reps[1]['symbols'], ['2330', '2303']);
+check('沒成交值：用該產業依代號排序', $reps[0]['symbols'], ['2603', '2609']);
+check('沒追蹤板塊', sector_representatives(2), []);
 
 echo "模擬行情\n";
 $GLOBALS['MARKET_NOW'] = strtotime('2026-12-09 10:30:00 Asia/Taipei');

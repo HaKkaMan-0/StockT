@@ -29,7 +29,7 @@ Modules.register('watchlist', {
         const q = quotes[r.symbol];
         return el('li', { class: r.symbol === cur ? 'active' : '', draggable: 'true', dataset: { symbol: r.symbol }, onclick: () => Store.set('symbol', r.symbol) },
           el('div', { class: 'wl-name' }, el('b', {}, r.symbol), ' ', el('span', { class: 'muted' }, q?.name || r.name || '')),
-          el('div', { class: 'wl-price ' + tone(q?.change) }, price(q?.price), el('small', {}, q?.change_pct === null || q?.change_pct === undefined ? '' : signed(q.change_pct, 2) + '%')),
+          el('div', { class: 'wl-price ' + tone(q?.change) }, price(q?.price, r.symbol), el('small', {}, q?.change_pct === null || q?.change_pct === undefined ? '' : signed(q.change_pct, 2) + '%')),
           el('button', { class: 'wl-remove', type: 'button', title: '移除', 'aria-label': `移除 ${r.symbol}`, onclick: async (ev) => {
             ev.stopPropagation();
             rows = await API.post('watchlist.php', { action: 'remove', symbol: r.symbol });

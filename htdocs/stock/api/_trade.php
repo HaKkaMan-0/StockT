@@ -137,8 +137,8 @@ function place_order(int $uid, string $symbol, string $side, string $type, ?floa
         if ($price === null || $price <= 0) {
             throw new UserError('請輸入限價');
         }
-        if (!on_tick($price)) {
-            throw new UserError("限價不符合升降單位（{$price} 的單位是 " . tick_size($price) . '）');
+        if (!on_tick($price, $symbol)) {
+            throw new UserError("限價不符合升降單位（{$price} 的單位是 " . tick_size($price, $symbol) . '）');
         }
         if ($price > $up + 1e-6 || $price < $down - 1e-6) {
             throw new UserError("限價要在跌停 {$down} 到漲停 {$up} 之間");
@@ -173,8 +173,11 @@ function place_order(int $uid, string $symbol, string $side, string $type, ?floa
         // 盤中送出就檢查能不能立刻成交（8:30–9:00 的單等開盤）
         if (is_trading_time()) {
             $fill = immediate_price($order, $quote);
-            if ($fill !== null) {
+            if ($fill !== null && $fill > 0) {
                 fill_order($order, $fill);
+            } elseif ($type === 'MARKET') {
+                // 審查 T1：市價單拿不到成交價（沒有五檔也沒有最新價）就拒單，不留 PENDING（丟例外會整筆回滾）
+                throw new UserError('目前沒有可成交的價格，市價單無法成交，請改用限價');
             }
         }
         return fetch_order($id);
@@ -257,6 +260,10 @@ function match_user_symbol(int $uid, string $symbol, array $quote, ?float $trade
         $st->execute([$uid, $symbol]);
         $n = 0;
         foreach ($st->fetchAll() as $o) {
+            // 審查 T1：市價單不該留在簿上；萬一有，或價格是空的，一律跳過（以免用 0 元成交）
+            if ($o['type'] !== 'LIMIT' || $o['price'] === null || (float)$o['price'] <= 0) {
+                continue;
+            }
             $limit = (float)$o['price'];
             $buy = $o['side'] === 'B';
             $preOpen = $o['created_at'] < $open9 && $o['updated_at'] === $o['created_at'];

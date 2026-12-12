@@ -80,9 +80,15 @@ function day_ts(string $date, string $hm = '00:00'): int
 
 // ================================================================ 價格
 
-/** 台股升降單位 */
-function tick_size(float $p): float
+/**
+ * 台股升降單位。股票：<10 0.01、<50 0.05、<100 0.1、<500 0.5、<1000 1、≥1000 5。
+ * ETF（審查 S1）：<50 0.01、≥50 0.05。傳入代號才能判斷 ETF。
+ */
+function tick_size(float $p, ?string $symbol = null): float
 {
+    if ($symbol !== null && is_etf($symbol)) {
+        return $p < 50 ? 0.01 : 0.05;
+    }
     if ($p < 10) return 0.01;
     if ($p < 50) return 0.05;
     if ($p < 100) return 0.1;
@@ -91,32 +97,42 @@ function tick_size(float $p): float
     return 5.0;
 }
 
-function round_tick(float $p): float
+/** 價格的小數位數（跟升降單位走，圖表與畫面顯示用；審查 D2） */
+function price_decimals(float $p, ?string $symbol = null): int
 {
-    $t = tick_size($p);
+    $t = tick_size($p, $symbol);
+    return $t >= 1 ? 0 : ($t >= 0.1 ? 1 : 2);
+}
+
+function round_tick(float $p, ?string $symbol = null): float
+{
+    $t = tick_size($p, $symbol);
     return round(round($p / $t) * $t, 2);
 }
 
-function on_tick(float $p): bool
+function on_tick(float $p, ?string $symbol = null): bool
 {
-    return abs(round_tick($p) - $p) < 1e-6;
+    return abs(round_tick($p, $symbol) - $p) < 1e-6;
 }
 
-/** 漲停價：前收 × 1.1，往下取到升降單位 */
-function limit_up(float $prevClose): float
+/** 漲停價：前收 × 1.1，往下取到升降單位（跨級距時用較低級距再取一次） */
+function limit_up(float $prevClose, ?string $symbol = null): float
 {
     $p = $prevClose * 1.1;
-    $t = tick_size($p);
+    $t = tick_size($p, $symbol);
     $v = round(floor($p / $t + 1e-9) * $t, 2);
-    // 跨級距時（例如 9.99 → 10.99），用較低級距的單位再取一次
-    return on_tick($v) ? $v : round(floor($v / tick_size($v) + 1e-9) * tick_size($v), 2);
+    if (on_tick($v, $symbol)) {
+        return $v;
+    }
+    $t2 = tick_size($v, $symbol);
+    return round(floor($v / $t2 + 1e-9) * $t2, 2);
 }
 
 /** 跌停價：前收 × 0.9，往上取到升降單位 */
-function limit_down(float $prevClose): float
+function limit_down(float $prevClose, ?string $symbol = null): float
 {
     $p = $prevClose * 0.9;
-    $t = tick_size($p);
+    $t = tick_size($p, $symbol);
     return round(ceil($p / $t - 1e-9) * $t, 2);
 }
 
@@ -211,6 +227,42 @@ function active_requests(int $uid): array
     return $st->fetchAll();
 }
 
+// ================================================================ 板塊代表股（審查 S2）
+
+/**
+ * 使用者追蹤的板塊（user_sectors，最多 5 個）各取 10 檔代表股：
+ * daily_value 最近一天成交值前 10 名；沒有資料就用 symbols 該產業依代號排序的前 10 檔。
+ * 回傳 [['code' => 產業代碼, 'symbols' => [代號...]], ...]，依使用者設定的順序（不用代碼當鍵，數字字串鍵會被 PHP 轉成整數）。
+ */
+function sector_representatives(int $uid, int $perSector = 10): array
+{
+    $pdo = db();
+    $st = $pdo->prepare('SELECT industry_code FROM user_sectors WHERE user_id = ? ORDER BY sort LIMIT 5');
+    $st->execute([$uid]);
+    $codes = $st->fetchAll(PDO::FETCH_COLUMN);
+    if (!$codes) {
+        return [];
+    }
+    $latest = $pdo->query('SELECT MAX(date) FROM daily_value')->fetchColumn() ?: null;
+    $byValue = $pdo->prepare('SELECT d.symbol FROM daily_value d JOIN symbols s ON s.symbol = d.symbol
+                              WHERE d.date = ? AND s.industry_code = ? ORDER BY d.trade_value DESC LIMIT ?');
+    $byCode = $pdo->prepare('SELECT symbol FROM symbols WHERE industry_code = ? ORDER BY symbol LIMIT ?');
+    $out = [];
+    foreach ($codes as $code) {
+        $list = [];
+        if ($latest !== null) {
+            $byValue->execute([$latest, $code, $perSector]);
+            $list = $byValue->fetchAll(PDO::FETCH_COLUMN);
+        }
+        if (!$list) {
+            $byCode->execute([$code, $perSector]);
+            $list = $byCode->fetchAll(PDO::FETCH_COLUMN);
+        }
+        $out[] = ['code' => (string)$code, 'symbols' => array_map('strval', $list)];
+    }
+    return $out;
+}
+
 // ================================================================ 富果呼叫計數（每人每分鐘）
 
 function rate_used(int $uid): int
@@ -289,8 +341,10 @@ function read_quote(int $uid, string $symbol): ?array
         'high' => $r['high'] !== null ? (float)$r['high'] : null,
         'low' => $r['low'] !== null ? (float)$r['low'] : null,
         'prev_close' => $prev,
-        'limit_up' => $prev ? limit_up($prev) : null,
-        'limit_down' => $prev ? limit_down($prev) : null,
+        'limit_up' => $prev ? limit_up($prev, $symbol) : null,
+        'limit_down' => $prev ? limit_down($prev, $symbol) : null,
+        'tick' => $r['price'] !== null ? tick_size((float)$r['price'], $symbol) : null,
+        'decimals' => price_decimals((float)($r['price'] ?? $prev ?? 0), $symbol),
         'volume' => $r['volume'] !== null ? (int)$r['volume'] : null,
         'bids' => json_decode($r['bids'] ?? '[]', true) ?: [],
         'asks' => json_decode($r['asks'] ?? '[]', true) ?: [],
@@ -664,7 +718,7 @@ function mock_closes(string $sym, string $upto): array
         if (is_weekday($d)) {
             $ds = $d->format('Y-m-d');
             $cum = $cum * 0.99 + 0.016 * mock_g("$sym:d:$ds") + 0.0004;
-            $out[$ds] = round_tick($base * exp($cum));
+            $out[$ds] = round_tick($base * exp($cum), $sym);
         }
         $d = $d->modify('+1 day');
     }
@@ -724,10 +778,10 @@ function mock_quote(string $sym): array
     if (is_trading_time()) {
         $last *= 1 + 0.0015 * mock_g("$sym:j:" . intdiv(now_ts(), 3));
     }
-    $last = round_tick($last);
+    $last = round_tick($last, $sym);
     $seen = array_slice($path, 0, $m + 1);
     $seen[] = $last;
-    $t = tick_size($last);
+    $t = tick_size($last, $sym);
     $bids = $asks = [];
     $bucket = intdiv(now_ts(), 3);
     for ($i = 0; $i < 5; $i++) {
@@ -742,9 +796,9 @@ function mock_quote(string $sym): array
         'name' => symbol_name($sym) ?? mock_info($sym)[0],
         'price' => $last,
         'prev_close' => mock_prev_close($sym, $s['date']),
-        'open' => round_tick($path[0]),
-        'high' => round_tick(max($seen)),
-        'low' => round_tick(min($seen)),
+        'open' => round_tick($path[0], $sym),
+        'high' => round_tick(max($seen), $sym),
+        'low' => round_tick(min($seen), $sym),
         'volume' => $vol,
         'bids' => $bids,
         'asks' => $asks,
@@ -763,10 +817,10 @@ function mock_intraday_1m(string $sym, ?string $date = null, ?int $minutes = nul
         $c = $path[$k];
         $out[] = [
             'time' => $start + ($k - 1) * 60,
-            'open' => round_tick($o),
-            'high' => round_tick(max($o, $c) * (1 + abs(0.0008 * mock_g("$sym:h:{$s['date']}:$k")))),
-            'low' => round_tick(min($o, $c) * (1 - abs(0.0008 * mock_g("$sym:l:{$s['date']}:$k")))),
-            'close' => round_tick($c),
+            'open' => round_tick($o, $sym),
+            'high' => round_tick(max($o, $c) * (1 + abs(0.0008 * mock_g("$sym:h:{$s['date']}:$k"))), $sym),
+            'low' => round_tick(min($o, $c) * (1 - abs(0.0008 * mock_g("$sym:l:{$s['date']}:$k"))), $sym),
+            'close' => round_tick($c, $sym),
             'volume' => 10 + (int)(mock_u("$sym:v:{$s['date']}:$k") * 400),
         ];
     }
@@ -800,15 +854,15 @@ function mock_daily(string $sym, string $from, string $to): array
         }
         if ($date === $s['date']) {
             $path = array_slice(mock_path($sym, $date), 0, $s['minute'] + 1);
-            $out[] = ['date' => $date, 'open' => round_tick($path[0]), 'high' => round_tick(max($path)),
-                'low' => round_tick(min($path)), 'close' => round_tick(end($path)), 'volume' => 200 * (1 + $s['minute'])];
+            $out[] = ['date' => $date, 'open' => round_tick($path[0], $sym), 'high' => round_tick(max($path), $sym),
+                'low' => round_tick(min($path), $sym), 'close' => round_tick(end($path), $sym), 'volume' => 200 * (1 + $s['minute'])];
             break;
         }
-        $o = round_tick(($prev ?? $close) * (1 + 0.004 * mock_g("$sym:o:$date")));
+        $o = round_tick(($prev ?? $close) * (1 + 0.004 * mock_g("$sym:o:$date")), $sym);
         $out[] = [
             'date' => $date, 'open' => $o,
-            'high' => round_tick(max($o, $close) * (1 + abs(0.006 * mock_g("$sym:dh:$date")))),
-            'low' => round_tick(min($o, $close) * (1 - abs(0.006 * mock_g("$sym:dl:$date")))),
+            'high' => round_tick(max($o, $close) * (1 + abs(0.006 * mock_g("$sym:dh:$date"))), $sym),
+            'low' => round_tick(min($o, $close) * (1 - abs(0.006 * mock_g("$sym:dl:$date"))), $sym),
             'close' => $close,
             'volume' => 20000 + (int)(mock_u("$sym:dv:$date") * 40000),
         ];
