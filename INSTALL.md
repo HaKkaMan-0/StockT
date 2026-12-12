@@ -19,10 +19,10 @@ PHP 擴充（下一步會設定）：`pdo_sqlite`、`sqlite3`、`curl`、`openss
 
 ## 2. 放檔案
 
-1. 解壓縮 `StockT-日期.zip`，裡面有兩個資料夾：`htdocs\stock` 和 `stock_data`。
-2. 依下表放進 XAMPP（XAMPP 預設裝在 `C:\xampp`）：
+1. 解壓縮 `StockT-日期.zip`，會得到一個 `StockT-日期` 資料夾，裡面有 `htdocs\stock`、`stock_data` 兩個資料夾和這份手冊。
+2. 依下表把兩個資料夾**複製**進 XAMPP（XAMPP 預設裝在 `C:\xampp`）：
 
-   | zip 裡的 | 放到 |
+   | `StockT-日期` 裡的 | 放到 |
    |---|---|
    | `htdocs\stock\` | `C:\xampp\htdocs\stock\` |
    | `stock_data\` | `C:\xampp\stock_data\` |
