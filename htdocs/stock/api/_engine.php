@@ -653,7 +653,11 @@ function engine_inline_tick(int $uid): void
     try {
         $st = db()->prepare('SELECT fugle_key_enc FROM users WHERE id = ?');
         $st->execute([$uid]);
-        $key = decrypt_secret($st->fetchColumn() ?: null);
+        $enc = $st->fetchColumn() ?: null;
+        // 一定要關掉：沒讀完的查詢會讓這個連線一直停在舊的讀取快照，之後的寫入遇到別人剛寫過就直接 database is locked（WAL）
+        $st->closeCursor();
+        unset($st);
+        $key = decrypt_secret($enc);
         if ($key === null && !config('allow_mock')) {
             return;
         }
