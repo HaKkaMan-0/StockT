@@ -1,6 +1,34 @@
 # StockT 安裝手冊（Windows + XAMPP）
 
-給沒參與開發的組員和老師：照著做，大約 15 分鐘。每台電腦有自己的資料庫，帳號、邀請碼、模擬交易紀錄都只存在那台電腦。
+有兩種裝法：
+
+| | 免安裝版（交作業、給老師） | 完整安裝（自己長期用） |
+|---|---|---|
+| 檔案 | `stockt.zip`（一個資料夾） | `StockT-日期.zip`（兩個資料夾） |
+| 要做的事 | 資料夾放進 `htdocs`、開 Apache | 改 `php.ini`、跑安裝指令、一直開著 worker |
+| 帳號 | 已經建好管理員和 10 組邀請碼（帳號密碼另外給） | 安裝時自己設定 |
+| 行情更新 | 有人開著網頁時才更新 | worker 一直更新，富果有即時推送 |
+
+每台電腦有自己的資料庫，帳號、邀請碼、模擬交易紀錄都只存在那台電腦。
+
+---
+
+## 0. 免安裝版（老師只要做這一節）
+
+1. 解壓縮 `stockt.zip`，得到一個 `stockt` 資料夾。
+2. 把 `stockt` 資料夾整個放進 XAMPP 的 `htdocs`（例如 `C:\xampp\htdocs\stockt`）。資料夾可以改名，網址跟著改就好。
+3. XAMPP Control Panel 按 Apache 的 **Start**（MySQL 開不開都可以，這個網站不用 MySQL）。
+4. 瀏覽器開 `http://localhost/stockt/`（Apache 用 8080 埠就是 `http://localhost:8080/stockt/`）。
+5. 用另外提供的管理員帳號密碼登入。右上角「管理」可以產生、停用邀請碼，看使用者。
+
+說明：
+
+- 不用執行任何指令，也不用開 worker。有人開著看盤頁時，網站會順便更新行情、撮合委託。
+- 用模擬行情（價格是程式產生的，不是真實報價）；任何時間都能模擬下單。
+- 設定和資料庫在 `stockt\data\`，`.htaccess` 已經擋掉瀏覽器讀取。這個資料夾要一起放著，不要刪。
+- 如果出現「PHP 沒有開啟 SQLite」：照畫面說明改 `php.ini`（見第 3 節），重開 Apache。
+
+下面第 1–13 節是**完整安裝**的步驟。
 
 ---
 
@@ -211,6 +239,9 @@ C:\xampp\php\php.exe C:\xampp\stock_data\seed.php
 ```
 cd tools && npm install && node make-pdf.js && cd ..
 tools/make-zip.sh
+tools/make-portable-zip.sh stockt teacher
 ```
+
+`make-portable-zip.sh` 產生免安裝版 `dist/stockt.zip`：網站資料夾加上已建好的 `data/`，裡面有隨機 `app_key`、隨機檔名的資料庫、管理員和 10 組邀請碼，`force_market_open` 開啟。管理員密碼和邀請碼寫在 `dist/stockt-帳號.txt`，不放進 zip，另外交給老師。第三個參數 `--market-hours` 會改成只在交易時間能下單。
 
 `make-pdf.js` 把這份 `INSTALL.md` 轉成 `dist/安裝手冊.pdf`（內嵌 Noto Sans TC 字型）。`make-zip.sh` 產生 `dist/StockT-日期.zip`：Git 追蹤的 `htdocs/`、`stock_data/`（程式、`schema.sql`、`config.example.php`）、`README.md` 加上 `安裝手冊.pdf`；不含 `.git`、`tests/`、`config.php`、資料庫或任何金鑰。改了 `INSTALL.md` 要先重產 PDF，否則 `make-zip.sh` 會停下來提醒。

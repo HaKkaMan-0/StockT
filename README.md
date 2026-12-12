@@ -37,6 +37,7 @@ tests/   *_test.php（PHP）、indicators.test.js、theme_test.js、drawing_test
 
 ## 安裝（Windows + XAMPP）
 
+> **免安裝版**：`tools/make-portable-zip.sh` 打包一個資料夾，丟進 htdocs、開 Apache 就能用（data/ 裡已有資料庫與管理員；沒有 worker 時由網頁請求順便更新行情，見 `api/_engine.php`）。
 > 給組員和老師的完整步驟（含管理員、邀請碼、常見錯誤）在 [INSTALL.md](INSTALL.md)（交付時轉成 PDF 放進 zip，見該檔最後一節）。下面是開發者的簡要版。
 
 1. 依上面對應把兩個資料夾放好。
