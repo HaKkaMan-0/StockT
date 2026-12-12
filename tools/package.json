@@ -1,0 +1,9 @@
+{
+  "name": "stockt-tools",
+  "private": true,
+  "description": "產生安裝手冊 PDF（make-pdf.js）。需要 Playwright 的 Chromium。",
+  "dependencies": {
+    "@fontsource/noto-sans-tc": "^5.3.2",
+    "marked": "^18.4.1"
+  }
+}

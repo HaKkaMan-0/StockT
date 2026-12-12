@@ -37,7 +37,7 @@ tests/   *_test.php（PHP）、indicators.test.js、theme_test.js、drawing_test
 
 ## 安裝（Windows + XAMPP）
 
-> 給組員和老師的完整步驟（含管理員、邀請碼、常見錯誤）在 [INSTALL.md](INSTALL.md)。下面是開發者的簡要版。
+> 給組員和老師的完整步驟（含管理員、邀請碼、常見錯誤）在 [INSTALL.md](INSTALL.md)（交付時轉成 PDF 放進 zip，見該檔最後一節）。下面是開發者的簡要版。
 
 1. 依上面對應把兩個資料夾放好。
 2. `C:\xampp\php\php.ini` 確認這幾行前面**沒有分號**，改完重啟 Apache：

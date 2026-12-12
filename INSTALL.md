@@ -204,12 +204,13 @@ C:\xampp\php\php.exe C:\xampp\stock_data\seed.php
 
 ---
 
-## 給維護的人：怎麼打包 zip
+## 給維護的人：產生 PDF 與打包 zip
 
-在專案根目錄（需要 Git）執行：
+這一段只在 Git 裡，PDF 不會放。在專案根目錄（需要 Git、Node.js、Python 3、Playwright 的 Chromium）：
 
 ```
+cd tools && npm install && node make-pdf.js && cd ..
 tools/make-zip.sh
 ```
 
-會產生 `dist/StockT-日期.zip`。只包含 Git 追蹤的 `htdocs/`、`stock_data/`（程式、`schema.sql`、`config.example.php`）、`README.md`、`INSTALL.md`；不含 `.git`、`tests/`、`config.php`、資料庫或任何金鑰。
+`make-pdf.js` 把這份 `INSTALL.md` 轉成 `dist/安裝手冊.pdf`（內嵌 Noto Sans TC 字型）。`make-zip.sh` 產生 `dist/StockT-日期.zip`：Git 追蹤的 `htdocs/`、`stock_data/`（程式、`schema.sql`、`config.example.php`）、`README.md` 加上 `安裝手冊.pdf`；不含 `.git`、`tests/`、`config.php`、資料庫或任何金鑰。改了 `INSTALL.md` 要先重產 PDF，否則 `make-zip.sh` 會停下來提醒。
