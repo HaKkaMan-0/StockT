@@ -56,7 +56,12 @@ Modules.register('watchlist', {
     (async () => {
       rows = await API.get('watchlist.php');
       render();
-      Poller.every('watchlist-quotes', () => (Store.get('status')?.market_open ? 60000 : 300000), async () => {
+      // 審查 D3：每分鐘花在自選股的富果呼叫不超過 20 次 → 檔數多就放慢（worker 端也有同樣上限）
+      const every = () => {
+        const perMin = Math.max(1, Math.ceil(rows.length / 20));
+        return Store.get('status')?.market_open ? perMin * 60000 : Math.max(300000, perMin * 60000);
+      };
+      Poller.every('watchlist-quotes', every, async () => {
         if (!rows.length) return;
         const d = await API.get('quote.php?symbols=' + rows.map((r) => r.symbol).join(','));
         quotes = d.quotes;

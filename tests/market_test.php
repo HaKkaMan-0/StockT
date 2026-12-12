@@ -117,6 +117,13 @@ check('有成交值：取最近一天前 N 名', $reps[1]['symbols'], ['2330', '
 check('沒成交值：用該產業依代號排序', $reps[0]['symbols'], ['2603', '2609']);
 check('沒追蹤板塊', sector_representatives(2), []);
 
+echo "worker 心跳門檻 60 秒（審查 T3）\n";
+state_set('worker_heartbeat', '1');
+$GLOBALS['MARKET_NOW'] += 45;
+check('45 秒前的心跳仍算在跑', worker_alive(), true);
+$GLOBALS['MARKET_NOW'] += 20;
+check('65 秒沒心跳 → 停止', worker_alive(), false);
+
 echo "模擬行情\n";
 $GLOBALS['MARKET_NOW'] = strtotime('2026-12-09 10:30:00 Asia/Taipei');
 $mq = mock_quote('2330');

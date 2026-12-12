@@ -32,6 +32,8 @@ function config(?string $key = null)
             'force_market_open' => false,    // 只給測試：任何時間都當交易時段
             'invite_days' => 7,              // 邀請碼有效天數
             'invite_max_open' => 5,          // 每人最多同時有幾組未使用的邀請碼
+            'ca_file' => '',                 // Windows：CA 憑證檔路徑，同時給 curl 與 WebSocket（審查 S3）
+            'holidays' => [],                // 國定休市日 ['2027-01-01', ...]（審查 S6）
             'fugle_base' => '',              // 測試用：富果 REST 網址改指到假伺服器（平常留空）
             'fugle_ws' => '',                // 測試用：富果 WebSocket 網址
         ];
@@ -52,6 +54,31 @@ function db(): PDO
         $pdo->exec('PRAGMA busy_timeout = 5000;');
     }
     return $pdo;
+}
+
+/**
+ * 舊資料庫補欄位（schema.sql 用 CREATE TABLE IF NOT EXISTS，不會改既有的表）。seed.php 與 worker.php 啟動時都會跑。
+ * 回傳補上的欄位清單。
+ */
+function migrate_schema(PDO $pdo): array
+{
+    $add = [
+        ['orders', 'reserved', 'INTEGER NOT NULL DEFAULT 0'],   // 審查 M1
+        ['quote_cache', 'trade_date', 'TEXT'],                  // 審查 S6：報價是哪一天的
+    ];
+    $done = [];
+    foreach ($add as [$table, $col, $def]) {
+        $exists = $pdo->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='$table'")->fetchColumn();
+        if (!$exists) {
+            continue; // 新資料庫：等 schema.sql 建表
+        }
+        $cols = array_column($pdo->query("PRAGMA table_info($table)")->fetchAll(PDO::FETCH_ASSOC), 'name');
+        if (!in_array($col, $cols, true)) {
+            $pdo->exec("ALTER TABLE $table ADD COLUMN $col $def");
+            $done[] = "$table.$col";
+        }
+    }
+    return $done;
 }
 
 /**

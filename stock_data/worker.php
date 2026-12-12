@@ -360,7 +360,7 @@ class UserFeed
                 return;
             }
             try {
-                $this->ws = new WsClient(config('fugle_ws') ?: FUGLE_WS);
+                $this->ws = new WsClient(config('fugle_ws') ?: FUGLE_WS, 10, config('ca_file') ?: null);
                 $this->ws->connect();
                 $this->ws->sendJson(['event' => 'auth', 'data' => ['apikey' => $this->key]]);
                 $this->authed = false;
@@ -455,6 +455,8 @@ class UserFeed
                     if (isset($data['volume'])) {
                         $q['volume'] = (int)$data['volume'];
                     }
+                    // 逐筆成交的時間（微秒）→ 交易日；有了才知道這筆是不是今天的（審查 S6）
+                    $q['trade_date'] = local_dt(isset($data['time']) ? intdiv((int)$data['time'], 1000000) : now_ts())->format('Y-m-d');
                     write_quote($this->uid, $sym, $q, 'fugle');
                     after_quote($this->uid, $sym, $p); // 看盤那檔每筆成交都撮合
                 }
@@ -598,6 +600,16 @@ if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
 }
 db()->exec('PRAGMA journal_mode = WAL;');
 logmsg('worker 啟動（pid ' . getmypid() . '）' . (config('force_market_open') ? '，force_market_open 開啟' : ''));
+foreach (migrate_schema(db()) as $col) {
+    logmsg("已補上欄位 $col");
+}
+// 審查 T2：先清掉前幾天留下的委託，再進主迴圈撮合（否則隔天第一輪會用今天的價格撮合昨天的單）
+if (function_exists('expire_orders')) {
+    $n = expire_orders();
+    if ($n > 0) {
+        logmsg("啟動：{$n} 筆未成交委託已失效");
+    }
+}
 
 /** @var UserFeed[] $feeds */
 $feeds = [];

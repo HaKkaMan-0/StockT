@@ -170,8 +170,12 @@ function place_order(int $uid, string $symbol, string $side, string $type, ?floa
         $id = (int)$pdo->lastInsertId();
         $order = fetch_order($id);
 
-        // 盤中送出就檢查能不能立刻成交（8:30–9:00 的單等開盤）
-        if (is_trading_time()) {
+        // 盤中送出就檢查能不能立刻成交（8:30–9:00 的單等開盤）；報價要是今天的（審查 S6）
+        $today = $quote['is_today'] ?? quote_is_today($quote['trade_date'] ?? null);
+        if ($type === 'MARKET' && !$today) {
+            throw new UserError('還沒有今天的報價，市價單暫停，請稍候或改用限價');
+        }
+        if (is_trading_time() && $today) {
             $fill = immediate_price($order, $quote);
             if ($fill !== null && $fill > 0) {
                 fill_order($order, $fill);
@@ -250,14 +254,20 @@ function match_user_symbol(int $uid, string $symbol, array $quote, ?float $trade
     if (!is_trading_time()) {
         return 0;
     }
+    // 審查 S6：報價不是今天的（休市日、開盤前還是昨天的快取）就不撮合
+    if (!($quote['is_today'] ?? quote_is_today($quote['trade_date'] ?? null))) {
+        return 0;
+    }
     $trade = $tradePrice ?? $quote['price'];
     if ($trade === null) {
         return 0;
     }
     $open9 = local_dt()->setTime(9, 0)->format('Y-m-d H:i:s');
-    return tx(function (PDO $pdo) use ($uid, $symbol, $quote, $trade, $open9) {
-        $st = $pdo->prepare("SELECT * FROM orders WHERE user_id = ? AND symbol = ? AND status IN ('PENDING','PARTIAL') ORDER BY id");
-        $st->execute([$uid, $symbol]);
+    $today830 = local_dt()->setTime(8, 30)->format('Y-m-d H:i:s');
+    return tx(function (PDO $pdo) use ($uid, $symbol, $quote, $trade, $open9, $today830) {
+        // 審查 T2：只撮合今天 8:30 以後的委託（前幾天留下的等失效，不能用今天的價格成交）
+        $st = $pdo->prepare("SELECT * FROM orders WHERE user_id = ? AND symbol = ? AND status IN ('PENDING','PARTIAL') AND created_at >= ? ORDER BY id");
+        $st->execute([$uid, $symbol, $today830]);
         $n = 0;
         foreach ($st->fetchAll() as $o) {
             // 審查 T1：市價單不該留在簿上；萬一有，或價格是空的，一律跳過（以免用 0 元成交）

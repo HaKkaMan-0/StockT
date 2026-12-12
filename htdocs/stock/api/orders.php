@@ -35,6 +35,10 @@ switch ($in['action'] ?? '') {
         }
         json_ok(cancel_order($uid, $id));
     case 'place':
+        // 審查 T3：行情程式停止時不收新單（撤單照常），否則掛單不會被撮合、市價也沒有新報價
+        if (!worker_alive()) {
+            throw new UserError('行情程式停止中，暫停下單');
+        }
         $symbol = valid_symbol($in['symbol'] ?? '');
         $qty = filter_var($in['qty'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if ($qty === false) {

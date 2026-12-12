@@ -53,21 +53,15 @@ if ($old) {
 $pdo->exec('PRAGMA journal_mode = WAL;');
 $pdo->exec('PRAGMA foreign_keys = ON;');
 
-// 補欄位：審查 M1 之前建的資料庫沒有 orders.reserved
-$hasOrders = $pdo->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='orders'")->fetchColumn();
-if ($hasOrders) {
-    $cols = array_column($pdo->query('PRAGMA table_info(orders)')->fetchAll(), 'name');
-    if (!in_array('reserved', $cols, true)) {
-        $pdo->exec('ALTER TABLE orders ADD COLUMN reserved INTEGER NOT NULL DEFAULT 0');
-        echo "已幫 orders 加上 reserved 欄位（舊的未成交買單圈存視為 0，建議撤單重下）。\n";
-    }
-}
 $pdo->exec(file_get_contents("$dir/schema.sql"));
 
 // 之後用網站共用的函式建帳號（預設自選股、板塊與註冊時一致）
 putenv("STOCK_DATA_DIR=$dir");
 require dirname(__DIR__) . '/htdocs/stock/api/_bootstrap.php';
 require dirname(__DIR__) . '/htdocs/stock/api/_auth.php';
+foreach (migrate_schema($pdo) as $col) {
+    echo "已補上欄位 {$col}" . ($col === 'orders.reserved' ? '（舊的未成交買單圈存視為 0，建議撤單重下）' : '') . "。\n";
+}
 
 function new_invite(PDO $pdo, string $now, int $days): string
 {

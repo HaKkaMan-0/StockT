@@ -18,7 +18,8 @@ class WsClient
     private ?int $fragOpcode = null;
     public int $lastRecv = 0;
 
-    public function __construct(private string $url, private int $timeout = 10)
+    /** $caFile：Windows 上 PHP 的 openssl 找不到系統憑證時要指定（審查 S3） */
+    public function __construct(private string $url, private int $timeout = 10, private ?string $caFile = null)
     {
     }
 
@@ -32,7 +33,11 @@ class WsClient
         $host = $u['host'];
         $port = $u['port'] ?? ($tls ? 443 : 80);
         $path = ($u['path'] ?? '/') . (isset($u['query']) ? '?' . $u['query'] : '');
-        $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'SNI_enabled' => true, 'peer_name' => $host]]);
+        $ssl = ['verify_peer' => true, 'verify_peer_name' => true, 'SNI_enabled' => true, 'peer_name' => $host];
+        if ($this->caFile) {
+            $ssl['cafile'] = $this->caFile;
+        }
+        $ctx = stream_context_create(['ssl' => $ssl]);
         $sock = @stream_socket_client(($tls ? 'tls' : 'tcp') . "://$host:$port", $errno, $errstr, $this->timeout, STREAM_CLIENT_CONNECT, $ctx);
         if (!$sock) {
             throw new RuntimeException("WebSocket 連不上 {$host}:{$port}：{$errstr} ({$errno})");

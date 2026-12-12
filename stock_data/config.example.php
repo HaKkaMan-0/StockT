@@ -21,6 +21,15 @@ return [
     'invite_days' => 7,
     'invite_max_open' => 5,
 
+    // Windows：PHP 找不到系統 CA 憑證時填憑證檔路徑，例如 'C:\\xampp\\apache\\bin\\curl-ca-bundle.crt'。
+    // 同時用在 curl（富果 REST、證交所）與 WebSocket（富果即時推送）。
+    'ca_file' => '',
+
+    // 國定休市日（不收單、不撮合）。每年依證交所公告更新。
+    'holidays' => [
+        // '2027-01-01',
+    ],
+
     // 只給測試與展示用：true 時不管時間都當作交易時段。交報告前改回 false。
     'force_market_open' => false,
 ];

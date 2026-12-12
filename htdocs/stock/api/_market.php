@@ -49,7 +49,13 @@ function is_weekday(DateTimeImmutable $d): bool
     return (int)$d->format('N') <= 5;
 }
 
-/** 平日 $from–$to（HHMM）之間。期末版不處理國定休市日。 */
+/** 交易日：平日且不在 config holidays（國定休市日，審查 S6） */
+function is_trading_day(DateTimeImmutable $d): bool
+{
+    return is_weekday($d) && !in_array($d->format('Y-m-d'), (array)config('holidays'), true);
+}
+
+/** 交易日 $from–$to（HHMM）之間。國定休市日要寫在 config 的 holidays。 */
 function in_session(int $from, int $to, ?int $ts = null): bool
 {
     if (config('force_market_open')) {
@@ -57,7 +63,7 @@ function in_session(int $from, int $to, ?int $ts = null): bool
     }
     $d = local_dt($ts);
     $hm = (int)$d->format('Hi');
-    return is_weekday($d) && $hm >= $from && $hm < $to;
+    return is_trading_day($d) && $hm >= $from && $hm < $to;
 }
 
 /** 盤中 09:00–13:30：撮合、輪詢 */
@@ -168,11 +174,11 @@ function state_set(string $key, string $value): void
         ->execute([$key, $value, now_ts()]);
 }
 
-/** worker 最近 15 秒內有心跳 */
+/** worker 最近 60 秒內有心跳（審查 T3：15 秒太敏感，worker 抓證交所日 K 時會停幾秒） */
 function worker_alive(): bool
 {
     $s = state_get('worker_heartbeat');
-    return $s !== null && $s['at'] >= now_ts() - 15;
+    return $s !== null && $s['at'] >= now_ts() - 60;
 }
 
 /** 給前端顯示的狀態 */
@@ -293,7 +299,7 @@ function rate_take(int $uid): void
 /** 寫入報價快取。$q 是正規化後的報價（見 fugle_quote）；只覆寫有給的欄位。 */
 function write_quote(int $uid, string $symbol, array $q, string $source): void
 {
-    $cols = ['price', 'change', 'change_pct', 'open', 'high', 'low', 'prev_close', 'volume', 'bids', 'asks'];
+    $cols = ['price', 'change', 'change_pct', 'open', 'high', 'low', 'prev_close', 'volume', 'bids', 'asks', 'trade_date'];
     $old = read_quote_row($uid, $symbol) ?? [];
     $row = [];
     foreach ($cols as $c) {
@@ -305,14 +311,23 @@ function write_quote(int $uid, string $symbol, array $q, string $source): void
         $row['change'] = round((float)$row['price'] - (float)$row['prev_close'], 2);
         $row['change_pct'] = round($row['change'] / (float)$row['prev_close'] * 100, 2);
     }
-    db()->prepare('INSERT OR REPLACE INTO quote_cache (user_id, symbol, price, change, change_pct, open, high, low, prev_close, volume, bids, asks, source, fetched_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    db()->prepare('INSERT OR REPLACE INTO quote_cache (user_id, symbol, price, change, change_pct, open, high, low, prev_close, volume, bids, asks, source, trade_date, fetched_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         ->execute([$uid, $symbol, $row['price'], $row['change'], $row['change_pct'], $row['open'], $row['high'], $row['low'],
-            $row['prev_close'], $row['volume'], $row['bids'], $row['asks'], $source, now_ts()]);
+            $row['prev_close'], $row['volume'], $row['bids'], $row['asks'], $source, $row['trade_date'], now_ts()]);
     if (!empty($q['name'])) {
         db()->prepare("INSERT OR IGNORE INTO symbols (symbol, name, market, updated_at) VALUES (?, ?, 'TSE', ?)")
             ->execute([$symbol, $q['name'], now_local()]);
     }
+}
+
+/** 報價是不是今天的（休市日或開盤前會是前一交易日的）；force_market_open 測試時一律算今天 */
+function quote_is_today(?string $tradeDate): bool
+{
+    if (config('force_market_open')) {
+        return true;
+    }
+    return $tradeDate !== null && $tradeDate === local_dt()->format('Y-m-d');
 }
 
 function read_quote_row(int $uid, string $symbol): ?array
@@ -349,6 +364,8 @@ function read_quote(int $uid, string $symbol): ?array
         'bids' => json_decode($r['bids'] ?? '[]', true) ?: [],
         'asks' => json_decode($r['asks'] ?? '[]', true) ?: [],
         'source' => $r['source'],
+        'trade_date' => $r['trade_date'] ?? null,
+        'is_today' => quote_is_today($r['trade_date'] ?? null),
         'fetched_at' => (int)$r['fetched_at'],
         'updated' => local_dt((int)$r['fetched_at'])->format('H:i:s'),
         'stale' => $age > STALE_AFTER,
@@ -477,6 +494,9 @@ function http_get_json(string $url, array $headers = [], int $timeout = 8): arra
         CURLOPT_CONNECTTIMEOUT => 4,
         CURLOPT_TIMEOUT => $timeout,
     ]);
+    if (config('ca_file')) {
+        curl_setopt($ch, CURLOPT_CAINFO, config('ca_file')); // Windows（審查 S3）
+    }
     $body = curl_exec($ch);
     $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     $err = curl_error($ch);
@@ -518,7 +538,8 @@ function book_rows(?array $rows): array
 function fugle_quote(int $uid, string $key, string $symbol): array
 {
     $d = fugle_get($uid, $key, '/intraday/quote/' . rawurlencode($symbol));
-    $prev = $d['previousClose'] ?? $d['referencePrice'] ?? null;
+    // 審查 S7：除權息日的參考價不等於昨收，漲跌停要以參考價算
+    $prev = $d['referencePrice'] ?? $d['previousClose'] ?? null;
     $price = $d['lastPrice'] ?? $d['closePrice'] ?? null;
     return [
         'name' => $d['name'] ?? null,
@@ -530,6 +551,7 @@ function fugle_quote(int $uid, string $key, string $symbol): array
         'volume' => (int)($d['total']['tradeVolume'] ?? 0),
         'bids' => book_rows($d['bids'] ?? []),
         'asks' => book_rows($d['asks'] ?? []),
+        'trade_date' => isset($d['date']) ? substr((string)$d['date'], 0, 10) : null,
     ];
 }
 
@@ -730,11 +752,11 @@ function mock_session(): array
 {
     $now = local_dt();
     $mins = intdiv($now->getTimestamp() - $now->setTime(9, 0)->getTimestamp(), 60);
-    if (is_weekday($now) && ($mins >= 0 || config('force_market_open'))) {
+    if (is_trading_day($now) && ($mins >= 0 || config('force_market_open'))) {
         return ['date' => $now->format('Y-m-d'), 'minute' => max(0, min(270, $mins))];
     }
     $d = $now->modify('-1 day');
-    while (!is_weekday($d)) {
+    while (!is_trading_day($d)) {
         $d = $d->modify('-1 day');
     }
     return ['date' => $d->format('Y-m-d'), 'minute' => 270];
@@ -802,6 +824,7 @@ function mock_quote(string $sym): array
         'volume' => $vol,
         'bids' => $bids,
         'asks' => $asks,
+        'trade_date' => $s['date'],
     ];
 }
 

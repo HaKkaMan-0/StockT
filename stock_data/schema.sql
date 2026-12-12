@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS quote_cache (
   bids TEXT,                                       -- JSON [{price,size}]，size 單位：張
   asks TEXT,
   source TEXT NOT NULL DEFAULT 'fugle',            -- fugle / mock
+  trade_date TEXT,                                 -- 報價所屬交易日（YYYY-MM-DD）；不是今天就不撮合
   fetched_at INTEGER NOT NULL,                     -- unix 秒
   PRIMARY KEY (user_id, symbol)
 );

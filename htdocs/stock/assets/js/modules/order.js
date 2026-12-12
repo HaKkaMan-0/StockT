@@ -22,6 +22,7 @@ Modules.register('order', {
     const info = el('div', { class: 'order-info muted tiny' });
     const est = el('div', { class: 'order-est tiny' });
     const submit = el('button', { type: 'submit', class: 'btn order-submit' });
+    const note = el('div', { class: 'ord-note', hidden: true });
     const msg = el('div', { class: 'msg', role: 'status' });
 
     const stepPrice = (dir) => {
@@ -51,7 +52,7 @@ Modules.register('order', {
       el('div', { class: 'stepper' }, el('span', { class: 'unit pre' }, '量'),
         el('button', { type: 'button', onclick: () => { qtyIn.value = Math.max(1, (parseInt(qtyIn.value, 10) || 1) - 1); sync(); } }, '−'), qtyIn, qtyUnit,
         el('button', { type: 'button', onclick: () => { qtyIn.value = (parseInt(qtyIn.value, 10) || 0) + 1; sync(); } }, '＋')),
-      est, submit, msg);
+      note, est, submit, msg);
     body.append(form);
     priceIn.addEventListener('input', () => sync());
     qtyIn.addEventListener('input', () => sync());
@@ -63,14 +64,23 @@ Modules.register('order', {
         const fee = (amount) => Math.max(Math.floor(amount * 0.001425 + 1e-9), st.board === 'odd' ? 1 : 20);
 
     function sync() {
-      if (st.board === 'odd' && st.type === 'MARKET') st.type = 'LIMIT';
+      const q0 = Store.get('quote');
+      const status = Store.get('status') || {};
+      // 審查 T3：報價延遲（或還不是今天的報價）時市價暫停，限價照常
+      const marketBlocked = !!q0 && (q0.stale || q0.is_today === false);
+      if ((st.board === 'odd' || marketBlocked) && st.type === 'MARKET') st.type = 'LIMIT';
       [[sideSeg, 'side'], [boardSeg, 'board'], [typeSeg, 'type']].forEach(([box, key]) =>
         box.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.v === st[key])));
-      typeSeg.querySelector('[data-v="MARKET"]').disabled = st.board === 'odd';
+      typeSeg.querySelector('[data-v="MARKET"]').disabled = st.board === 'odd' || marketBlocked;
+      note.hidden = !marketBlocked;
+      note.textContent = marketBlocked ? '⚠ 報價延遲，市價單暫停，限價單照常' : '';
+      const workerDown = status.worker_alive === false;
       priceIn.disabled = st.type === 'MARKET';
       qtyIn.max = st.board === 'lot' ? 499 : 999;
       qtyUnit.textContent = st.board === 'lot' ? '張' : '股';
-      submit.textContent = st.side === 'B' ? '買進' : '賣出';
+      // 審查 T3：行情程式停止時不能下單（伺服器也會擋）
+      submit.disabled = workerDown;
+      submit.textContent = workerDown ? '行情程式停止中，暫停下單' : st.side === 'B' ? '買進' : '賣出';
       submit.className = 'btn order-submit ' + (st.side === 'B' ? 'buy' : 'sell');
 
       const sym = Store.get('symbol');
@@ -109,7 +119,7 @@ Modules.register('order', {
         msg.textContent = err.message;
         msg.classList.add('err');
       } finally {
-        submit.disabled = false;
+        sync();
       }
     }
 
@@ -121,7 +131,7 @@ Modules.register('order', {
       }),
       Store.on('symbol', () => { priceIn.value = ''; msg.textContent = ''; sync(); }),
       Store.on('orderPrice', (p) => { if (p) { priceIn.value = p; st.type = 'LIMIT'; sync(); } }),
-      Store.on('account', sync), Store.on('positions', sync),
+      Store.on('account', sync), Store.on('positions', sync), Store.on('status', sync),
       Trading.use('account'),
     ];
     sync();

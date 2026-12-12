@@ -13,7 +13,9 @@ http.createServer((req, res) => {
   if (req.headers['x-api-key'] !== KEY) return json(401, { message: 'Unauthorized' });
   let m;
   if ((m = u.pathname.match(/^\/intraday\/quote\/(\w+)$/))) {
-    return json(200, { symbol: m[1], name: '台積電', referencePrice: 990, previousClose: 990, openPrice: 995, highPrice: 1010, lowPrice: 985,
+    // 除權息日：參考價 985 ≠ 昨收 990（審查 S7）
+    const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+    return json(200, { date: today, symbol: m[1], name: '台積電', referencePrice: 985, previousClose: 990, openPrice: 995, highPrice: 1010, lowPrice: 985,
       lastPrice: price, total: { tradeVolume: 12345 }, bids: [{ price: price, size: 10 }, { price: price - 5, size: 20 }], asks: [{ price: price + 5, size: 30 }, { price: price + 10, size: 40 }],
       lastUpdated: Date.now() * 1000 });
   }

@@ -42,7 +42,9 @@ tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺
    extension=curl
    extension=openssl
    ```
-   curl 連 https 出現 SSL 憑證錯誤時，設 `curl.cainfo` 指到憑證檔（例如 `C:\xampp\apache\bin\curl-ca-bundle.crt`），不要關掉驗證。
+   **HTTPS 憑證（Windows 常見問題）**：curl 與 WebSocket 是兩套設定，都要能找到 CA 憑證檔，不要關掉驗證。
+   在 `config.php` 設 `'ca_file' => 'C:\\xampp\\apache\\bin\\curl-ca-bundle.crt'`，程式會同時用在 curl 和 WebSocket；
+   或在 php.ini 同時設 `curl.cainfo` 與 `openssl.cafile` 指到同一個檔案。
 3. 建資料庫（第一次會自動建 `config.php` 與隨機 `app_key`）：
    ```
    C:\xampp\php\php.exe C:\xampp\stock_data\seed.php
@@ -59,6 +61,7 @@ tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺
 
 > 不用 XAMPP 快速試跑：專案根目錄 `php -S 127.0.0.1:8080 -t htdocs` 加上 `php stock_data/worker.php`。
 > 晚上想測撮合：`config.php` 設 `'force_market_open' => true`（交報告前改回 false）。
+> 國定休市日：寫在 `config.php` 的 `holidays`（不收單、不撮合）。
 
 ## 資料表（15 張＋3 張輔助）
 
@@ -75,7 +78,8 @@ tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺
 | 有掛單的股票 | 富果 `intraday/quote` | 每 60 秒，優先 |
 | K 線（1／5／15／60 分） | 富果 `intraday/candles` 1 分 K，其他刻度合成 | 畫面上有圖時每 60 秒，一檔一次 |
 | 4 小時 K | 富果 `historical/candles` 60 分 K | 6 小時一次 |
-| 自選股、持倉報價 | 富果 `intraday/quote` | 畫面上有該模組時每 60 秒 |
+| 自選股、持倉報價 | 富果 `intraday/quote` | 畫面上有該模組時每 60 秒，每分鐘最多 20 次 |
+| 追蹤板塊代表股 | 富果 `intraday/quote` | 每個板塊成交值前 10 名，用剩下的額度輪流更新 |
 | 日 K、週 K | 證交所 `STOCK_DAY`（週 K 由日 K 合成） | 30 分鐘一次，不算富果次數 |
 | 全市場收盤、成交值 | 證交所 `STOCK_DAY_ALL` | 每天 14:30 後一次 |
 | 股票清單與產業 | 富果 `intraday/tickers` | 每天離峰時段一次 |
@@ -111,7 +115,8 @@ tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺
 | 委託 | 整股限價 ROD、市價；零股（1～999 股）只能限價；不做 IOC/FOK、改價、盤後、融資券 |
 | 檢查 | 價格在漲跌停（前收 ±10%）內、符合升降單位；買要可用現金夠（市價用漲停價估）並圈存，圈存金額寫在 `orders.reserved`、之後不重算；賣不能超過持股扣掛賣 |
 | 成交 | 市價用最佳一檔整筆成交（沒有五檔用最新價）；限價送出時穿價以對手最佳價成交，之後成交價穿過以**限價**成交；8:30–9:00 的單開盤用開盤價判斷；不做部分成交 |
-| 收盤 | 13:30 未成交 → 已失效，圈存退回；前幾天留下的單隔天清掉 |
+| 收盤 | 13:30 未成交 → 已失效，圈存退回；前幾天留下的單 worker 啟動時先清掉，撮合只看今天 8:30 以後的委託 |
+| 防呆 | worker 停止（60 秒沒心跳）時不收新單；報價不是今天的（休市日、開盤前）不撮合、市價暫停；報價延遲 2 分鐘以上市價暫停 |
 | 費用 | 手續費 floor(金額 × 0.1425%)，整股最低 20、零股最低 1；證交稅 floor(賣出 × 0.3%)，ETF 0.1% |
 | 帳務 | 現金、持股立即變動（不模擬 T+2）；均價含買進手續費；已實現損益由成交紀錄重算；未實現扣預估賣出費用 |
 
@@ -136,11 +141,11 @@ cd tests && npm install && cd .. && php tests/worker_test.php   # 用假富果�
 
 - 富果：每分鐘 60 次是否所有日內 API 共用；免費方案能否訂閱 books；WebSocket 訊息格式；`/intraday/tickers` 的 `industry` 參數；歷史 60 分 K 可查天數；有沒有類股指數。
 - 證交所：`STOCK_DAY` 與 `STOCK_DAY_ALL` 用真實資料測；只有上市股票，上櫃（櫃買中心）還沒做。
-- 期末版不處理國定休市日。
+- 國定休市日要手動寫進 `config.php` 的 `holidays`。
 
 ## 還沒做
 
-- 板塊模組與板塊輪詢（設定頁已可選追蹤板塊，`daily_value` 每天更新）。
+- 板塊模組（前端）。板塊輪詢已在 worker 裡，資料寫進 quote_cache。
 - 交易筆記介面（`trade_notes` 表留著）。
 - Cloudflare 版（Workers + D1、Durable Objects 推送）。
 

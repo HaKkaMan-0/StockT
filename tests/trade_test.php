@@ -16,7 +16,7 @@ function at(string $hm, string $date = '2026-12-09'): void
 /** 設定使用者 1 的報價：最新價、最佳買、最佳賣、開盤、前收 100（漲停 110、跌停 90） */
 function q(string $sym, float $price, float $bid, float $ask, ?float $open = null, float $prev = 100.0): array
 {
-    write_quote(1, $sym, ['price' => $price, 'prev_close' => $prev, 'open' => $open ?? $price,
+    write_quote(1, $sym, ['price' => $price, 'prev_close' => $prev, 'open' => $open ?? $price, 'trade_date' => local_dt()->format('Y-m-d'),
         'bids' => [['price' => $bid, 'size' => 10]], 'asks' => [['price' => $ask, 'size' => 10]]], 'mock');
     return read_quote(1, $sym);
 }
@@ -203,7 +203,7 @@ db()->exec("UPDATE orders SET status = 'CANCELLED' WHERE status = 'PENDING'");
 
 echo "市價單拿不到價格（審查 T1）\n";
 at('10:00', '2026-12-11');
-write_quote(1, '2603', ['price' => null, 'prev_close' => 100.0, 'bids' => [], 'asks' => []], 'mock');
+write_quote(1, '2603', ['price' => null, 'prev_close' => 100.0, 'trade_date' => local_dt()->format('Y-m-d'), 'bids' => [], 'asks' => []], 'mock');
 $before = (int)db()->query('SELECT COUNT(*) FROM orders')->fetchColumn();
 throws('沒有五檔也沒有最新價 → 市價賣拒單', fn() => place('S', 'MARKET', null, 1000), '沒有可成交的價格');
 throws('市價買也拒單', fn() => place('B', 'MARKET', null, 1000), '沒有可成交的價格');
@@ -214,7 +214,25 @@ check('撮合跳過市價與沒有價格的單', match_user_symbol(1, '2603', q(
 check('沒有 0 元成交', (int)db()->query('SELECT COUNT(*) FROM fills WHERE price <= 0')->fetchColumn(), 0);
 db()->exec("DELETE FROM orders WHERE type = 'MARKET' AND status = 'PENDING'");
 
+echo "隔夜掛單與休市日（審查 T2 S6）\n";
+at('10:00', '2026-12-14');
+db()->prepare("INSERT INTO orders (user_id, symbol, side, type, price, qty_shares, reserved, status, created_at, updated_at) VALUES (1, '2603', 'B', 'LIMIT', 101, 1000, 101144, 'PENDING', '2026-12-11 10:00:00', '2026-12-11 10:00:00')")->execute();
+$overnight = (int)db()->lastInsertId();
+check('前一交易日的委託不撮合（不會用今天價格成交）', match_user_symbol(1, '2603', q('2603', 99, 99, 99.5), 99.0), 0);
+check('它還在等失效', fetch_order($overnight)['status'], 'PENDING');
+expire_orders();
+check('失效', fetch_order($overnight)['status'], 'EXPIRED');
+$o = place('B', 'LIMIT', 95, 1000);
+write_quote(1, '2603', ['price' => 94.0, 'trade_date' => '2026-12-11'], 'mock');
+check('報價日期不是今天 → 不撮合', match_user_symbol(1, '2603', read_quote(1, '2603'), 94.0), 0);
+throws('報價不是今天的 → 市價暫停', fn() => place('B', 'MARKET', null, 1000), '還沒有今天的報價');
+cancel_order(1, (int)$o['id']);
+$GLOBALS['TEST_HOLIDAYS'] = true;
+at('10:00', '2027-01-01');
+check('國定假日（config holidays）不收單', is_order_window(), false);
+
 echo "ETF 限價（審查 S1）\n";
+at('10:00', '2026-12-11');
 q('0050', 190, 190, 190.05, 190, 191.30);
 $o = place('B', 'LIMIT', 190.05, 1000, '0050');
 check('0050 @190.05 可以下單', $o['status'], 'FILLED');
@@ -222,9 +240,9 @@ throws('0050 超過漲停 210.40', fn() => place('B', 'LIMIT', 210.45, 1000, '00
 place('S', 'MARKET', null, 1000, '0050');
 
 echo "已實現損益（手算）\n";
-write_quote(2, '2603', ['price' => 100.0, 'prev_close' => 100.0, 'open' => 100.0, 'bids' => [['price' => 100, 'size' => 1]], 'asks' => [['price' => 100, 'size' => 1]]], 'mock');
+write_quote(2, '2603', ['price' => 100.0, 'prev_close' => 100.0, 'trade_date' => local_dt()->format('Y-m-d'), 'open' => 100.0, 'bids' => [['price' => 100, 'size' => 1]], 'asks' => [['price' => 100, 'size' => 1]]], 'mock');
 place('B', 'MARKET', null, 1000, '2603', 2);                 // 成本 100,000 + 142 = 100,142
-write_quote(2, '2603', ['price' => 109.0, 'prev_close' => 100.0, 'bids' => [['price' => 109, 'size' => 1]], 'asks' => [['price' => 109.5, 'size' => 1]]], 'mock');
+write_quote(2, '2603', ['price' => 109.0, 'prev_close' => 100.0, 'trade_date' => local_dt()->format('Y-m-d'), 'bids' => [['price' => 109, 'size' => 1]], 'asks' => [['price' => 109.5, 'size' => 1]]], 'mock');
 place('S', 'MARKET', null, 1000, '2603', 2);                 // 109,000 − 155 − 327 = 108,518
 check('已實現 = 108,518 − 100,142 = 8,376', account_summary(2)['account']['realized'], 8376);
 check('現金 = 100 萬 + 8,376', cash(2), 1008376);
