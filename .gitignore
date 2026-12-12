@@ -15,3 +15,4 @@ stock_data/worker.lock
 # 打包出來的 zip
 dist/
 tools/package-lock.json
+htdocs/stock/data/

@@ -89,9 +89,9 @@ $invites = list_invites($uid);
 $st = db()->prepare('SELECT value, updated_at FROM app_state WHERE key = ?');
 $st->execute(["keyerr:$uid"]);
 $keyErr = $st->fetch();
-$st = db()->prepare("SELECT updated_at FROM app_state WHERE key = 'worker_heartbeat'");
-$st->execute();
-$workerAlive = (int)$st->fetchColumn() >= time() - 15;
+require_once __DIR__ . '/api/_engine.php';
+engine_inline_tick($uid); // 沒有常駐 worker 時順便更新
+$workerAlive = worker_alive();
 $sectors = db()->query('SELECT code, name FROM sectors ORDER BY code')->fetchAll();
 $st = db()->prepare('SELECT industry_code FROM user_sectors WHERE user_id = ? ORDER BY sort');
 $st->execute([$uid]);

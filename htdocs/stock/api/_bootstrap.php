@@ -9,9 +9,11 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 
-// stock_data 放在 htdocs 外面：C:\xampp\htdocs\stock\api → C:\xampp\stock_data
+// 資料夾（config.php 與資料庫）：
+//   1. 網站資料夾裡的 data/（免安裝版：整個資料夾丟進 htdocs 就能用；data/.htaccess 擋掉瀏覽器）
+//   2. htdocs 外面的 stock_data：C:\xampp\htdocs\stock\api → C:\xampp\stock_data
 // 測試時可用環境變數 STOCK_DATA_DIR 指到別的資料夾。
-define('STOCK_DATA_DIR', getenv('STOCK_DATA_DIR') ?: dirname(__DIR__, 3) . '/stock_data');
+define('STOCK_DATA_DIR', getenv('STOCK_DATA_DIR') ?: (is_file(dirname(__DIR__) . '/data/config.php') ? dirname(__DIR__) . '/data' : dirname(__DIR__, 3) . '/stock_data'));
 
 function config(?string $key = null)
 {
@@ -19,7 +21,7 @@ function config(?string $key = null)
     if ($config === null) {
         $file = STOCK_DATA_DIR . '/config.php';
         if (!is_file($file)) {
-            throw new RuntimeException('找不到 stock_data/config.php，請先複製 config.example.php');
+            setup_error('找不到設定檔 config.php', '網站資料夾裡沒有 data/config.php，htdocs 外面也沒有 stock_data/config.php。免安裝版請確認 data 資料夾有一起複製；完整安裝版請先執行 stock_data/seed.php。');
         }
         $config = require $file;
         $config += [
@@ -41,10 +43,33 @@ function config(?string $key = null)
     return $key === null ? $config : ($config[$key] ?? null);
 }
 
+/** 環境沒設定好：給看得懂的說明（API 回 JSON，網頁回一頁說明），不丟 PHP 錯誤堆疊 */
+function setup_error(string $title, string $detail): never
+{
+    http_response_code(500);
+    if (str_contains($_SERVER['SCRIPT_NAME'] ?? '', '/api/') || PHP_SAPI === 'cli') {
+        if (PHP_SAPI === 'cli') {
+            fwrite(STDERR, "$title：$detail\n");
+            exit(1);
+        }
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'error' => "$title：$detail"], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!DOCTYPE html><html lang="zh-Hant"><meta charset="utf-8"><title>' . htmlspecialchars($title) . '</title>'
+        . '<body style="font:16px/1.7 system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 16px">'
+        . '<h1 style="font-size:22px">' . htmlspecialchars($title) . '</h1><p>' . htmlspecialchars($detail) . '</p></body></html>';
+    exit;
+}
+
 function db(): PDO
 {
     static $pdo = null;
     if ($pdo === null) {
+        if (!extension_loaded('pdo_sqlite')) {
+            setup_error('PHP 沒有開啟 SQLite', '請用記事本打開 XAMPP 的 php\\php.ini，找到 ;extension=pdo_sqlite 這一行，刪掉開頭的分號後存檔，再到 XAMPP Control Panel 把 Apache 按 Stop、Start 重新啟動。');
+        }
         $pdo = new PDO('sqlite:' . config('db_path'), null, null, [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -258,6 +283,11 @@ function api_init(): int
         json_err('CSRF token 錯誤，請重新整理頁面', 403);
     }
     session_write_close();
+    // 沒有常駐 worker 時，由這個人的請求順便更新他的行情與撮合（_engine.php）
+    if (config('inline_engine') !== false) {
+        require_once __DIR__ . '/_engine.php';
+        engine_inline_tick($uid);
+    }
     return $uid;
 }
 

@@ -8,6 +8,8 @@
 //   php seed.php --demo             另外建立本機開發用的 demo / demo1234（不要在對外的伺服器上用）
 //   php seed.php --reset            刪掉舊資料庫重建（會清掉所有資料）
 //   --yes                           不問問題，全部用預設值（管理員 admin、隨機密碼）
+//   --admin=帳號                    --yes 時管理員用這個帳號
+//   --data=資料夾                   config.php 與資料庫放在這個資料夾（打包免安裝版用，見 tools/make-portable-zip.sh）
 declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {
@@ -15,12 +17,23 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
+// --data=資料夾：config.php 與資料庫放在別的地方（打包免安裝版時放進網站資料夾的 data/）
 $dir = __DIR__;
+foreach ($argv as $a) {
+    if (str_starts_with($a, '--data=')) {
+        $dir = rtrim(substr($a, 7), '/\\');
+        if (!is_dir($dir) && !mkdir($dir, 0775, true)) {
+            fwrite(STDERR, "建不了資料夾 $dir\n");
+            exit(1);
+        }
+        $dir = realpath($dir);
+    }
+}
 $configFile = "$dir/config.php";
 
 // 第一次執行：從 config.example.php 複製一份並填入隨機 app_key
 if (!is_file($configFile)) {
-    $tpl = file_get_contents("$dir/config.example.php");
+    $tpl = file_get_contents(__DIR__ . '/config.example.php');
     $key = base64_encode(random_bytes(32));
     file_put_contents($configFile, str_replace("'app_key' => '',", "'app_key' => '$key',", $tpl));
     echo "已建立 config.php（含隨機 app_key）。\n";
@@ -55,7 +68,7 @@ if ($old) {
 $pdo->exec('PRAGMA journal_mode = WAL;');
 $pdo->exec('PRAGMA foreign_keys = ON;');
 
-$pdo->exec(file_get_contents("$dir/schema.sql"));
+$pdo->exec(file_get_contents(__DIR__ . '/schema.sql'));
 
 // 之後用網站共用的函式建帳號（預設自選股、板塊與註冊時一致）
 putenv("STOCK_DATA_DIR=$dir");
@@ -190,7 +203,7 @@ if ($firstInstall) {
     // 第一個帳號是管理員（老師）。密碼不寫死：自己輸入，或直接按 Enter 產生隨機密碼
     echo "\n建立管理員帳號（老師用；能看使用者、產生與停用邀請碼）\n";
     while (true) {
-        $adminName = $ask('管理員帳號（英文、數字、底線 3–20 字，直接按 Enter 用 admin）：', 'admin');
+        $adminName = $ask('管理員帳號（英文、數字、底線 3–20 字，直接按 Enter 用 admin）：', (string)$opt('admin', 'admin'));
         try {
             valid_username($adminName);
             break;
