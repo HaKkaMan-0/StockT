@@ -45,5 +45,23 @@
     return minus(Number(v).toLocaleString('zh-TW', { minimumFractionDigits: d, maximumFractionDigits: d }));
   };
   const validSymbol = (s) => /^[0-9]{4,6}[A-Z]?$/.test(s);
-  window.U = { el, money, signed, tone, arrow, price, tickSize, roundTick, decimals, isEtf, validSymbol };
+
+  /**
+   * 日期與價格範圍：兩點（{timestamp, value, dataIndex}）之間的根數、天數、價差、漲跌幅（以第一點為基準）。
+   * label 例：「12 根・16 天｜▲ 15.5（+8.10%）」
+   */
+  function rangeStats(a, b, sym) {
+    const bars = a && b && Number.isFinite(a.dataIndex) && Number.isFinite(b.dataIndex) ? Math.abs(b.dataIndex - a.dataIndex) : null;
+    const days = a?.timestamp && b?.timestamp ? Math.round(Math.abs(b.timestamp - a.timestamp) / 864e5 * 10) / 10 : null;
+    const change = (b?.value ?? 0) - (a?.value ?? 0);
+    const pct = a?.value ? (change / a.value) * 100 : 0;
+    const d = decimals(Math.max(Math.abs(a?.value ?? 0), Math.abs(b?.value ?? 0)), sym);
+    const arrowTxt = change > 0 ? `▲ ${change.toFixed(d)}` : change < 0 ? `▼ ${Math.abs(change).toFixed(d)}` : (0).toFixed(d);
+    const pctTxt = (pct > 0 ? '+' : pct < 0 ? '−' : '') + Math.abs(pct).toFixed(2) + '%';
+    const parts = [];
+    if (bars !== null) parts.push(`${bars} 根`);
+    if (days !== null) parts.push(`${days} 天`);
+    return { bars, days, change, pct, label: `${parts.join('・')}｜${arrowTxt}（${pctTxt}）` };
+  }
+  window.U = { el, money, signed, tone, arrow, price, tickSize, roundTick, decimals, isEtf, validSymbol, rangeStats };
 })();

@@ -5,6 +5,7 @@
 declare(strict_types=1);
 require __DIR__ . '/_setup.php';
 require __DIR__ . '/../htdocs/stock/api/_market.php';
+require __DIR__ . '/../htdocs/stock/api/_history.php';
 
 if (!is_dir(__DIR__ . '/node_modules/ws')) {
     echo "略過：先在 tests/ 執行 npm install\n";
@@ -39,6 +40,11 @@ foreach ([[1, 'focus', '2330', ''], [1, 'candles', '2330', '5'], [1, 'candles', 
     request_data($u, $k, $s, $t);
 }
 
+// 往前載入：有金鑰的走富果 historical、模擬帳號用模擬歷史
+$pdo->exec("INSERT INTO users (id, username, password_hash, created_at) VALUES (5, 'history', 'x', 'x')");
+$pdo->prepare('UPDATE users SET fugle_key_enc = ? WHERE id = 5')->execute([encrypt_secret('GOODKEY0123456789')]);
+request_history(5, '2603', '60', time());
+request_history(1, '2330', 'D', strtotime('2025-01-01 Asia/Taipei'));
 $out = shell_exec('STOCK_DATA_DIR=' . escapeshellarg($dir) . ' php ' . escapeshellarg(__DIR__ . '/../stock_data/worker.php') . ' --seconds=4 2>&1');
 proc_terminate($server);
 $GLOBALS['MARKET_NOW'] = time();
@@ -79,6 +85,10 @@ fgets($pipes[1]);
 shell_exec('STOCK_DATA_DIR=' . escapeshellarg($dir) . ' php ' . escapeshellarg(__DIR__ . '/../stock_data/worker.php') . ' --seconds=2 2>&1');
 proc_terminate($server);
 check('第二輪接著抓另外 5 檔（共 10 檔）', $sectorQuotes(), 10);
+
+echo "往前載入歷史\n";
+check('富果使用者：60 分歷史請求處理完並寫入', [pending_history(5), (int)db()->query("SELECT COUNT(*) FROM candles WHERE user_id = 5 AND symbol = '2603' AND timeframe = '60'")->fetchColumn() > 0], [[], true]);
+check('模擬帳號：日 K 往前補到 2025 以前', (int)db()->query("SELECT COUNT(*) FROM candles WHERE user_id = 1 AND symbol = '2330' AND timeframe = 'D' AND ts < " . strtotime('2025-01-01 Asia/Taipei'))->fetchColumn() > 50, true);
 
 echo "worker 心跳\n";
 check('心跳寫入', state_get('worker_heartbeat') !== null, true);

@@ -21,7 +21,8 @@ htdocs/stock/
   config/default-layout.json   預設版面（電腦、手機各一份）
   api/
     _bootstrap.php  _auth.php  _layout.php  _market.php（行情函式庫）  _trade.php（撮合）  _ws.php（WebSocket 用戶端）
-    quote.php  candles.php  watchlist.php  orders.php  positions.php  layout.php
+    _history.php（往前載入舊 K 線）  _drawings.php（畫線）
+    quote.php  candles.php  watchlist.php  orders.php  positions.php  layout.php  drawings.php
   assets/js/
     api.js  store.js  poller.js  util.js  layout.js  kchart.js  trading.js  indicators.js  app.js
     modules/  quote  orderbook  timeframe  chart  indicator  order  account  positions  orders  watchlist
@@ -29,7 +30,7 @@ htdocs/stock/
 stock_data/
   schema.sql  seed.php  worker.php  config.example.php
   config.php、app.sqlite   ← 自己產生，不進 Git
-tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺服器）
+tests/   *_test.php（PHP）、indicators.test.js、theme_test.js、drawing_test.js、fake_fugle.js（假富果伺服器）
 ```
 
 ## 安裝（Windows + XAMPP）
@@ -63,10 +64,10 @@ tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺
 > 晚上想測撮合：`config.php` 設 `'force_market_open' => true`（交報告前改回 false）。
 > 國定休市日：寫在 `config.php` 的 `holidays`（不收單、不撮合）。
 
-## 資料表（15 張＋3 張輔助）
+## 資料表（16 張＋4 張輔助）
 
-帳號 `users`、`invite_codes`、`user_layouts`；行情 `symbols`、`sectors`、`user_sectors`、`daily_value`、`quote_cache`、`candles`；自選股 `watchlist`；模擬交易 `sim_accounts`、`orders`、`fills`、`positions`；紀錄 `trade_notes`（期末不做介面）。
-輔助：`worker_requests`（畫面上要哪些資料）、`api_calls`（每人富果呼叫計數）、`app_state`（worker 心跳等）。
+帳號 `users`、`invite_codes`、`user_layouts`；行情 `symbols`、`sectors`、`user_sectors`、`daily_value`、`quote_cache`、`candles`；自選股 `watchlist`；模擬交易 `sim_accounts`、`orders`、`fills`、`positions`；紀錄 `trade_notes`（期末不做介面）；畫線 `drawings`。
+輔助：`worker_requests`（畫面上要哪些資料）、`history_requests`（往前載入要補的舊 K 線）、`api_calls`（每人富果呼叫計數）、`app_state`（worker 心跳、各檔資料起點等）。
 
 金額存整數元、數量一律存**股**（例外：`quote_cache` 的量與五檔 size 是富果的「張」，API 回傳 `units` 標明）、`quote_cache` 與 `candles` 依 `user_id` 分開（富果不允許把行情給別人）；證交所的公開日 K 存在 `user_id = 0` 共用。
 
@@ -78,6 +79,7 @@ tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺
 | 有掛單的股票 | 富果 `intraday/quote` | 每 60 秒，優先 |
 | K 線（1／5／15／60 分，今天） | 富果 `intraday/candles` 1 分 K，其他刻度合成 | 畫面上有圖時每 60 秒，一檔一次 |
 | 60 分、4 小時 K 的歷史 | 富果 `historical/candles` 60 分 K（近 30 天） | 6 小時一次 |
+| 往左拖到最舊一根時的更早資料 | 分 K：富果 `historical/candles`（1／5／15／60 分，4H 用 60 分、一次最多半年）；日、週 K：證交所 | 只在有人往前拖時，排進佇列，和其他富果呼叫共用每分鐘上限 |
 | 自選股、持倉報價 | 富果 `intraday/quote` | 畫面上有該模組時每 60 秒，每分鐘最多 20 次 |
 | 追蹤板塊代表股 | 富果 `intraday/quote` | 每個板塊成交值前 10 名，用剩下的額度輪流更新 |
 | 日 K、週 K | 證交所 `STOCK_DAY`（週 K 由日 K 合成） | 30 分鐘一次，不算富果次數 |
@@ -91,11 +93,22 @@ tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺
 
 ## K 線刻度與指標
 
-刻度：1 分、5 分、15 分（當天）、60 分與 4H（近 30 天）、日、週。
+刻度：1 分、5 分、15 分（當天）、60 分與 4H（近 30 天）、日、週。往左拖到最舊一根會自動往前載入（KLineChart 10 的分段載入）。
+
+**往前載入**：`candles.php?before=毫秒` 先讀 SQLite 快取，不夠一頁才在 `history_requests` 排一筆，worker 下一輪去抓（富果分 K 從 2023-05-23 起、日 K 從 2010 起；一次查詢不超過一年）；前端每 1.5 秒問一次，最多等 18 秒。抓回來是空的就記下這檔的資料起點，之後不再問。4H 由 60 分 K、週 K 由日 K 合成；日 K 沿用證交所（不花富果次數、所有人共用）。
 **4H 切法**：台股 09:00–13:30 只有 4.5 小時，以 09:00 為起點每 4 小時切一根 → 每天兩根（09:00–13:00、13:00–13:30），與 TradingView 台股 240 分相同。週 K 依 ISO 週合成，時間標在該週第一個交易日。
 
 指標用 KLineChart 的 `registerIndicator` 註冊，演算法來自 Pulse 插件（`indicators.js`，`tests/indicators.test.js` 逐點比對）：
 主圖 `TW_MA`（5/10/20/60）、`PULSE_EMA`（20/50）、`PULSE_BOLL`（20, 2σ）；副圖 `PULSE_MACD`（12/26/9）、`PULSE_RSI`（14，Wilder）、`TW_KD`（9/3/3）、`PULSE_ER`（20，門檻 0.25／0.45）。
+
+## 畫線工具
+
+K 線圖上方工具列：線段、水平線、矩形、斐波那契回撤、日期與價格範圍（顯示根數、天數、漲跌與百分比）。
+
+- 先點工具再在圖上點（手機用點的也可以）；點一下圖形可選取，按「刪除」或 Delete 鍵刪除；「清除全部」清掉這檔所有圖形。拖曳圖形或端點會存新位置。
+- 顏色跟目前配色方案的強調色。多圖分割時畫在作用中的格子（有框的那格）。
+- 存在 `drawings` 表，每人每檔股票各自一份，以「時間＋價格」定位，所以切換刻度圖形還在；每檔最多 200 個。API：`drawings.php`（GET `?symbol=`；POST `create`／`update`／`delete`／`clear`）。
+- 只能畫在 K 線主圖區（成交量與副圖區不能畫）。
 
 ## 視覺規範
 
@@ -145,12 +158,14 @@ php tests/layout_test.php    # 版面驗證、多圖分割設定
 php tests/trade_test.php     # 撮合規則（各時段、盤前開盤價、零股、ETF、失效、手算損益）
 node tests/indicators.test.js
 node tests/theme_test.js        # 五套 × 深淺的對比、沒有寫死的色碼、圖表色票與 CSS 一致
+node tests/drawing_test.js      # 日期與價格範圍的統計文字
+php tests/history_test.php   # 往前載入（快取、分頁、資料起點、補資料佇列）、畫線存取與權限
 cd tests && npm install && cd .. && php tests/worker_test.php   # 用假富果伺服器跑真的 worker（WebSocket、優先順序、上限、金鑰錯誤）
 ```
 
 ## 待實測（開發環境連不到富果與證交所）
 
-- 富果：每分鐘 60 次是否所有日內 API 共用；免費方案能否訂閱 books；WebSocket 訊息格式；`/intraday/tickers` 的 `industry` 參數；歷史 60 分 K 可查天數；有沒有類股指數。
+- 富果：每分鐘 60 次是否所有日內 API 共用；免費方案能否訂閱 books；WebSocket 訊息格式；`/intraday/tickers` 的 `industry` 參數；歷史分 K 實際能往前查多久（目前照文件寫 2023-05-23 起）；有沒有類股指數。
 - 證交所：`STOCK_DAY` 與 `STOCK_DAY_ALL` 用真實資料測；只有上市股票，上櫃（櫃買中心）還沒做。
 - 國定休市日要手動寫進 `config.php` 的 `holidays`。
 

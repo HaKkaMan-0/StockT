@@ -1,9 +1,11 @@
 <?php
-// GET api/candles.php?symbol=2330&tf=5
-// tf：1、5、15（當天）、60 與 240（近 30 天）、D（日）、W（週）。只讀快取並登記需求給 worker。
+// GET api/candles.php?symbol=2330&tf=5                 最新一段（只讀快取並登記需求給 worker）
+// GET api/candles.php?symbol=2330&tf=60&before=毫秒     比這根更早的一頁（往左拖時分段載入）
+// tf：1、5、15（當天）、60 與 240（近 30 天）、D（最近 400 根）、W；before 可往前到富果分 K 2023-05-23、日 K 2010 年。
+// 回傳 candles、more（還能不能再往前）、pending（資料庫不夠，worker 正在抓，稍後再讀）。
 declare(strict_types=1);
 require __DIR__ . '/_bootstrap.php';
-require __DIR__ . '/_market.php';
+require __DIR__ . '/_history.php';
 
 $uid = api_init();
 require_method('GET');
@@ -13,5 +15,14 @@ $tf = (string)($_GET['tf'] ?? 'D');
 if (!in_array($tf, TIMEFRAMES, true)) {
     throw new UserError('tf 只能是 ' . implode('、', TIMEFRAMES));
 }
+
+if (isset($_GET['before'])) {
+    $before = filter_var($_GET['before'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($before === false) {
+        throw new UserError('before 要是毫秒時間戳');
+    }
+    json_ok(['symbol' => $symbol, 'tf' => $tf] + read_candles_before($uid, $symbol, $tf, $before) + ['status' => market_status($uid)]);
+}
+
 request_data($uid, 'candles', $symbol, $tf);
-json_ok(['symbol' => $symbol, 'tf' => $tf, 'candles' => read_candles($uid, $symbol, $tf), 'status' => market_status($uid)]);
+json_ok(['symbol' => $symbol, 'tf' => $tf, 'candles' => read_candles($uid, $symbol, $tf), 'more' => true, 'status' => market_status($uid)]);

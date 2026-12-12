@@ -9,7 +9,7 @@
 // 每個使用者分開處理（富果規範：每人用自己的金鑰，行情只給自己看）：
 //   - 看盤那檔（focus）：WebSocket 即時推送五檔（books）與逐筆（trades），共 2 個訂閱
 //   - REST 輪詢，每人每分鐘上限 fugle_rate_limit（預設 55）次，優先順序：
-//       1. 有掛單的股票（順便撮合）
+//       1. 有掛單的股票（順便撮合）；使用者往左拖圖時要的更早 K 線（history_requests，分段抓）
 //       2. 畫面上 K 線圖要的分 K（1 分 K 一檔一分鐘一次，5／15／60 分由它合成）、60 分與 4H 的歷史 60 分 K
 //       3. 畫面上其他要報價的股票（自選股、持倉），每分鐘最多 20 次（審查 D3）
 //       4. 追蹤板塊的代表股（每個板塊 10 檔，最多 5 個板塊），用剩下的額度輪流更新（審查 S2）
@@ -31,6 +31,7 @@ require $apiDir . '/_ws.php';
 if (is_file($apiDir . '/_trade.php')) {
     require $apiDir . '/_trade.php';
 }
+require $apiDir . '/_history.php';
 
 date_default_timezone_set(config('timezone'));
 $ONCE = in_array('--once', $argv, true);
@@ -211,6 +212,7 @@ class UserFeed
     private function tickMock(?string $focus, array $pending, array $candles, array $quotes): void
     {
         $open = is_trading_time();
+        $this->serveHistory();
         $syms = array_unique(array_filter(array_map('strval', array_merge([$focus], $pending, array_keys($candles), $quotes))));
         foreach ($syms as $s) {
             // 看盤那檔、有掛單的 3 秒一次（模擬推送），其他 15 秒；休市 60 秒
@@ -249,6 +251,32 @@ class UserFeed
         }
     }
 
+    /** 往前載入：處理使用者正在等的歷史請求（分 K 走富果或模擬，日 K 走證交所或模擬） */
+    private function serveHistory(): void
+    {
+        foreach (pending_history($this->uid) as $req) {
+            $sym = (string)$req['symbol'];
+            try {
+                $n = fulfil_history($req, function (string $base, string $from, string $to) use ($sym) {
+                    if ($this->isMock() || ($base === 'D' && history_owner($this->uid, 'D') === $this->uid)) {
+                        return mock_history($sym, $base, $from, $to);
+                    }
+                    if ($base === 'D') {
+                        return daily_rows_to_bars(twse_daily($sym, $from, $to)); // 證交所，不佔富果額度
+                    }
+                    return fugle_history($this->uid, $this->key, $sym, $base, $from, $to);
+                });
+                vlog("使用者 {$this->uid}：$sym {$req['timeframe']} 往前補 $n 根（{$req['before_ts']} 以前）");
+            } catch (RateLimited $e) {
+                throw $e; // 額度用完：請求留著，下一輪再做
+            } catch (UserError $e) {
+                logmsg("使用者 {$this->uid}：$sym 歷史 K 線失敗：{$e->getMessage()}");
+                db()->prepare("UPDATE history_requests SET status = 'done' WHERE user_id = ? AND symbol = ? AND timeframe = ? AND before_ts = ?")
+                    ->execute([$this->uid, $sym, $req['timeframe'], $req['before_ts']]);
+            }
+        }
+    }
+
     /** 1 分 K 寫入，並合成 5／15／60 分 */
     private function writeIntraday(string $s, array $bars1): void
     {
@@ -275,6 +303,8 @@ class UserFeed
                 $this->restQuote($s);
             }
         }
+        // 1.5 往前載入的歷史（使用者正在等）
+        $this->serveHistory();
         // 2. K 線
         foreach ($candles as $s => $tfs) {
             $s = (string)$s;

@@ -423,8 +423,21 @@ function read_candles(int $uid, string $symbol, string $tf): array
         $h60 = stored_candles($uid, $symbol, '60', $from);
         $bars = $tf === '60' ? $h60 : aggregate_4h($h60);
     } else {
-        $daily = stored_candles(daily_owner($uid), $symbol, 'D');
-        $bars = $tf === 'W' ? aggregate_weekly($daily) : $daily;
+        // 日 K 先給最近 400 根、週 K 用最近 1500 根日 K 組；更早的往左拖時再分頁載入（_history.php）
+        $limit = $tf === 'W' ? 1500 : 400;
+        $st = db()->prepare("SELECT ts AS time, open, high, low, close, volume FROM candles WHERE user_id = ? AND symbol = ? AND timeframe = 'D' ORDER BY ts DESC LIMIT ?");
+        $st->execute([daily_owner($uid), $symbol, $limit]);
+        $daily = array_reverse(array_map(fn($r) => [
+            'time' => (int)$r['time'], 'open' => (float)$r['open'], 'high' => (float)$r['high'],
+            'low' => (float)$r['low'], 'close' => (float)$r['close'], 'volume' => (int)$r['volume'],
+        ], $st->fetchAll()));
+        $bars = $daily;
+        if ($tf === 'W') {
+            $bars = aggregate_weekly($daily);
+            if (count($daily) === $limit && $bars) {
+                array_shift($bars); // 最舊那週可能不完整
+            }
+        }
     }
     return array_map(fn($b) => ['timestamp' => $b['time'] * 1000] + array_diff_key($b, ['time' => 0]), $bars);
 }
@@ -703,7 +716,7 @@ function daily_rows_to_bars(array $rows): array
 // ================================================================ 模擬行情
 // 以股票代號與日期當種子產生「可重現」的走勢：同一時間看到的價格一樣，歷史不會變。
 
-const MOCK_EPOCH = '2025-01-02';
+const MOCK_EPOCH = '2018-01-02'; // 模擬日 K 起點；分 K 歷史另以 2023-05-23 為下限（同富果）
 const MOCK_STOCKS = [
     '2330' => ['台積電', 1000], '2317' => ['鴻海', 200], '2454' => ['聯發科', 1300],
     '2308' => ['台達電', 600], '2412' => ['中華電', 125], '2881' => ['富邦金', 90],

@@ -202,3 +202,28 @@ CREATE TABLE IF NOT EXISTS app_state (
   value TEXT NOT NULL,
   updated_at INTEGER NOT NULL
 );
+
+-- ---------------------------------------------------------------- 歷史資料與繪圖
+
+-- 往前載入更久遠的 K 線：前端要更早的資料而資料庫不夠時記一筆，worker 依額度分段去抓
+CREATE TABLE IF NOT EXISTS history_requests (
+  user_id INTEGER NOT NULL,
+  symbol TEXT NOT NULL,
+  timeframe TEXT NOT NULL,                         -- 實際存的刻度：1 / 5 / 15 / 60 / D
+  before_ts INTEGER NOT NULL,                      -- 要這個時間（unix 秒）以前的資料
+  requested_at INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'done')),
+  PRIMARY KEY (user_id, symbol, timeframe, before_ts)
+);
+
+-- 繪圖：每位使用者 × 每檔股票，用時間與價格定位，不分刻度
+CREATE TABLE IF NOT EXISTS drawings (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  symbol TEXT NOT NULL,
+  name TEXT NOT NULL,                              -- segment / horizontalStraightLine / stRect / fibonacciLine / stDateRange
+  points TEXT NOT NULL,                            -- JSON [{timestamp(毫秒), value}]
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_drawings_user_symbol ON drawings(user_id, symbol);

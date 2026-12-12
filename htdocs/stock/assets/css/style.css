@@ -439,3 +439,11 @@ body.editing .mod-head { height: 30px; }
 .scheme-card .sc-desc{display:block;padding:2px 10px 10px;font-size:12px;color:var(--text-2)}
 .scheme-pick input:checked+.scheme-card{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
 .scheme-pick input:focus-visible+.scheme-card{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ---------------------------------------------------------------- 繪圖工具列、作用中的格子 */
+.draw-bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.draw-bar .btn { white-space: nowrap; }
+.draw-bar .btn.on { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--accent-text); }
+.draw-bar .btn:disabled { opacity: .4; }
+.pane.act { box-shadow: inset 0 0 0 2px var(--accent); }
+@media (max-width: 767px) { .draw-bar { flex-wrap: nowrap; overflow-x: auto; } .draw-bar .btn { min-height: 34px; height: 34px; } }

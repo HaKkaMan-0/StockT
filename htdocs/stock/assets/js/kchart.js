@@ -114,6 +114,42 @@
     calc: (list, ind) => rows(list.length, [['er', I.er(closes(list), ind.calcParams[0])]]),
   });
 
+  // ---------------------------------------------------------------- 繪圖工具
+  // 內建：segment 線段、horizontalStraightLine 水平直線、fibonacciLine 斐波那契回撤
+  // 自訂：stRect 矩形框、stDateRange 日期與價格範圍（根數、天數、價差、漲跌幅）
+
+  const box = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) });
+
+  K.registerOverlay({
+    name: 'stRect', totalStep: 3, needDefaultPointFigure: true, needDefaultXAxisFigure: true, needDefaultYAxisFigure: true,
+    createPointFigures: ({ coordinates }) => (coordinates.length < 2 ? [] : [{ type: 'rect', attrs: box(coordinates[0], coordinates[1]), styles: { style: 'stroke_fill' } }]),
+  });
+
+  K.registerOverlay({
+    name: 'stDateRange', totalStep: 3, needDefaultPointFigure: true, needDefaultXAxisFigure: true, needDefaultYAxisFigure: true,
+    createPointFigures: ({ coordinates, overlay, chart }) => {
+      if (coordinates.length < 2) return [];
+      const [a, b] = coordinates;
+      const r = box(a, b);
+      const sym = chart.getSymbol()?.ticker?.split('|')[0];
+      const s = U.rangeStats(overlay.points[0], overlay.points[1], sym);
+      const midX = r.x + r.width / 2;
+      const up = s.change >= 0;
+      const line = (x1, y1, x2, y2) => ({ type: 'line', attrs: { coordinates: [{ x: x1, y: y1 }, { x: x2, y: y2 }] }, ignoreEvent: true });
+      return [
+        { type: 'rect', attrs: r, styles: { style: 'stroke_fill' } },
+        line(r.x, (a.y + b.y) / 2, r.x + r.width, (a.y + b.y) / 2),
+        line(midX, r.y, midX, r.y + r.height),
+        {
+          type: 'text', ignoreEvent: true,
+          attrs: { x: midX, y: up ? r.y - 6 : r.y + r.height + 6, text: s.label, align: 'center', baseline: up ? 'bottom' : 'top' },
+        },
+      ];
+    },
+  });
+
+  const DRAW_TOOLS = { segment: '線段', horizontalStraightLine: '水平線', stRect: '矩形', fibonacciLine: '斐波那契', stDateRange: '日期價格' };
+
   const OVERLAYS = { TW_MA: 'MA', PULSE_EMA: 'EMA', PULSE_BOLL: '布林' };
   const SUBS = { PULSE_MACD: 'MACD', PULSE_RSI: 'RSI', TW_KD: 'KD', PULSE_ER: 'ER' };
 
@@ -123,8 +159,20 @@
    * 圖表樣式：規範的 StockTChart.styles()；prevClose 有值時現價線改成和昨收比（分 K、4H 的第 1 格）。
    * compact（多圖分割小格、手機）：圖例只在滑鼠移上去時顯示。K 棒圖例不顯示標題（ticker 是內部用的字串）。
    */
+  const alpha = T.alpha; // 半透明填色（從 chart-theme.js 取，這裡不寫色碼）
+
   function themeStyles(compact, prevClose) {
     const st = T.styles(theme(), prevClose);
+    // 繪圖跟著配色方案：線用主色、框用主色淡底、文字用面板底
+    const p = pal();
+    st.overlay = {
+      ...st.overlay,
+      line: { color: p.accent, size: 1.5 },
+      rect: { style: 'stroke_fill', color: alpha(p.accent, 0.12), borderColor: p.accent, borderSize: 1 },
+      polygon: { style: 'stroke_fill', color: alpha(p.accent, 0.12), borderColor: p.accent, borderSize: 1 },
+      text: { color: p.text, size: 12, backgroundColor: alpha(p.panel, 0.9), borderColor: p.line2, borderSize: 1, borderRadius: 3, paddingLeft: 6, paddingRight: 6, paddingTop: 3, paddingBottom: 3 },
+      point: { ...(st.overlay?.point || {}), radius: 5, activeRadius: 6 },
+    };
     st.candle.tooltip.title = { ...st.candle.tooltip.title, show: false };
     if (compact) {
       st.candle.tooltip.showRule = 'follow_cross';
@@ -142,7 +190,11 @@
   const precisionOf = (p, sym) => U.decimals(p, sym);
 
   /** compact：多圖分割的小格子，不畫成交量、圖例只在滑鼠移上去時顯示 */
-  function create(el, { onRange, onCrosshair, compact = false } = {}) {
+  /**
+   * loadMore(firstTimestamp) → Promise<{candles, more}>：往左拖到最舊一根時要更早的一頁（沒給就不往前載入）。
+   * drawings：{ onCreate(overlay), onChange(overlay), onSelect(overlayId|null) }。
+   */
+  function create(el, { onRange, onCrosshair, compact = false, loadMore = null, drawings = null } = {}) {
     const chart = K.init(el, { locale: 'zh-TW', timezone: 'Asia/Taipei', thousandsSeparator: { sign: ',' }, styles: themeStyles(compact) });
     let prevClose = null;
     let bars = [];
@@ -151,9 +203,28 @@
     let sub = null;
     let subPaneId = null;
 
-    if (!compact) chart.createIndicator('VOL', false);
+    // 副圖不要吃掉主圖：成交量約 16%、副指標約 20%（主圖越大越好畫線）
+    const sizePane = (name, ratio, min) => {
+      const id = chart.getIndicators({ name })[0]?.paneId;
+      if (id) chart.setPaneOptions({ id, height: Math.max(min, Math.round((el.clientHeight || 400) * ratio)), minHeight: 30 });
+      return id ?? null;
+    };
+    if (!compact) { chart.createIndicator('VOL', false); sizePane('VOL', 0.16, 48); }
     chart.setDataLoader({
-      getBars: ({ type, callback }) => callback(type === 'init' ? bars : [], false),
+      // KLineChart 10：init 給第一頁；往左拖到最舊一根時呼叫 type = 'forward'（timestamp 是最舊一根），結果接在前面
+      getBars: async ({ type, callback }) => {
+        if (type === 'init') { callback(bars, { forward: !!loadMore, backward: false }); return; }
+        if (type !== 'forward' || !loadMore || !bars.length) { callback([], { forward: false, backward: false }); return; }
+        const first = bars[0].timestamp;
+        const loadedFor = bars;
+        let r;
+        try { r = await loadMore(first); } catch (e) { r = { candles: [], more: true }; }
+        if (bars !== loadedFor) return; // 等的時候換了股票或刻度
+        const older = (r.candles || []).filter((b) => b.timestamp < first);
+        bars.unshift(...older);
+        callback(older, { forward: !!r.more, backward: false });
+        onRange?.();
+      },
       subscribeBar: ({ callback }) => { pushBar = callback; },
       unsubscribeBar: () => { pushBar = null; },
     });
@@ -162,6 +233,15 @@
 
     const ro = new ResizeObserver(() => chart.resize());
     ro.observe(el);
+
+    // ---- 繪圖：圖形放在 groupId 'draw'；資料庫 id 存在 extendData.dbId
+    let selected = null;
+    const handlers = (h) => ({
+      onDrawEnd: (e) => { h?.onCreate?.(e.overlay); return false; },
+      onPressedMoveEnd: (e) => { h?.onChange?.(e.overlay); return false; },
+      onSelected: (e) => { selected = e.overlay.id; h?.onSelect?.(selected); return false; },
+      onDeselected: (e) => { if (selected === e.overlay.id) { selected = null; h?.onSelect?.(null); } return false; },
+    });
 
     return {
       chart,
@@ -188,8 +268,40 @@
         if (subPaneId) chart.removeIndicator({ paneId: subPaneId });
         sub = SUBS[name] ? name : null;
         if (sub) chart.createIndicator({ name: sub, styles: lineStylesFor(sub) });
-        subPaneId = sub ? chart.getIndicators({ name: sub })[0]?.paneId ?? null : null;
+        subPaneId = sub ? sizePane(sub, 0.2, 60) : null;
       },
+      /** 開始畫一個圖形（使用者接著在圖上點） */
+      startDrawing(name) {
+        if (!DRAW_TOOLS[name]) return null;
+        return chart.createOverlay({ name, groupId: 'draw', ...handlers(drawings) });
+      },
+      /** 載入存好的圖形：[{id, name, points:[{timestamp, value}]}] */
+      showDrawings(list) {
+        chart.removeOverlay({ groupId: 'draw' });
+        selected = null;
+        list.forEach((d) => {
+          if (!DRAW_TOOLS[d.name]) return;
+          chart.createOverlay({ name: d.name, groupId: 'draw', points: d.points, extendData: { dbId: d.id }, ...handlers(drawings) });
+        });
+      },
+      setDrawingId(overlayId, dbId) {
+        chart.overrideOverlay({ id: overlayId, extendData: { dbId } });
+      },
+      /** 刪除選取的圖形，回傳它的資料庫 id（沒有選取回 null） */
+      removeSelected() {
+        if (!selected) return null;
+        const o = chart.getOverlays({ id: selected })[0];
+        chart.removeOverlay({ id: selected });
+        selected = null;
+        drawings?.onSelect?.(null);
+        return o?.extendData?.dbId ?? null;
+      },
+      clearDrawings() {
+        chart.removeOverlay({ groupId: 'draw' });
+        selected = null;
+        drawings?.onSelect?.(null);
+      },
+      get selectedDrawing() { return selected; },
       /** 現價線和昨收比（null = 用 K 棒自己的開盤比，日 K、週 K） */
       setPrevClose(prev) {
         const v = typeof prev === 'number' && prev > 0 ? prev : null;
@@ -211,5 +323,5 @@
     };
   }
 
-  window.KChart = { create, OVERLAYS, SUBS, PERIODS, TF_LABEL, TIMEFRAMES: ['1', '5', '15', '60', '240', 'D', 'W'], theme };
+  window.KChart = { create, OVERLAYS, SUBS, PERIODS, TF_LABEL, DRAW_TOOLS, TIMEFRAMES: ['1', '5', '15', '60', '240', 'D', 'W'], theme };
 })();
