@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   fugle_key_enc TEXT,                              -- AES-256-GCM，解密金鑰在 web root 外的 config.php
   invited_by INTEGER REFERENCES users(id),
+  is_admin INTEGER NOT NULL DEFAULT 0,             -- 管理員：看使用者、產生與停用邀請碼（admin.php）
   created_at TEXT NOT NULL
 );
 
@@ -25,6 +26,7 @@ CREATE TABLE IF NOT EXISTS invite_codes (
   used_by INTEGER REFERENCES users(id),
   used_at TEXT,
   expires_at TEXT NOT NULL,
+  disabled_at TEXT,                                -- 管理員停用的時間（停用後不能註冊）
   created_at TEXT NOT NULL
 );
 

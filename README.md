@@ -18,7 +18,8 @@ Git 的結構和 XAMPP 一樣：`htdocs/stock/` → `C:\xampp\htdocs\stock\`，`
 htdocs/stock/
   home.php             入口首頁（未登入時 index.php 導到這裡）
   index.php            看盤主頁（版面引擎 + 模組）
-  login.php  register.php（邀請碼）  logout.php  settings.php（富果金鑰、板塊、重設資金、邀請碼）
+  login.php  register.php（邀請碼）  logout.php  settings.php（富果金鑰、板塊、重設資金、邀請碼、變更密碼）
+  admin.php            管理頁（管理員：產生與停用邀請碼、看使用者）
   config/default-layout.json   預設版面（電腦、手機各一份）
   api/
     _bootstrap.php  _auth.php  _layout.php  _market.php（行情函式庫）  _trade.php（撮合）  _ws.php（WebSocket 用戶端）
@@ -36,6 +37,8 @@ tests/   *_test.php（PHP）、indicators.test.js、theme_test.js、drawing_test
 
 ## 安裝（Windows + XAMPP）
 
+> 給組員和老師的完整步驟（含管理員、邀請碼、常見錯誤）在 [INSTALL.md](INSTALL.md)。下面是開發者的簡要版。
+
 1. 依上面對應把兩個資料夾放好。
 2. `C:\xampp\php\php.ini` 確認這幾行前面**沒有分號**，改完重啟 Apache：
    ```
@@ -51,9 +54,11 @@ tests/   *_test.php（PHP）、indicators.test.js、theme_test.js、drawing_test
    ```
    C:\xampp\php\php.exe C:\xampp\stock_data\seed.php
    ```
-   第一次會建立帳號 **admin**，密碼是隨機產生、只印一次（請記下來），以及一組邀請碼。
+   第一次會問管理員帳號與密碼（直接按 Enter：`admin` 與隨機密碼，只印一次），並產生 10 組邀請碼。
+   - 管理員（老師）登入後有「管理」頁（`admin.php`）：產生、停用邀請碼，看使用者。
+   - `seed.php invite 10 --days=60` 再產生邀請碼；`seed.php admin 帳號` 設管理員；`seed.php passwd 帳號` 重設密碼。
    - 本機開發要固定帳號：加 `--demo` 建立 demo / demo1234（不要在對外的伺服器上用）。
-   - 再要一組邀請碼：`seed.php invite`；改版前的舊資料庫：`--reset` 重建（會清空）。之後的欄位異動（例如 `orders.reserved`）重跑 `seed.php` 會自動補上。
+   - 改版前的舊資料庫：`--reset` 重建（會清空）。之後的欄位異動（例如 `orders.reserved`）重跑 `seed.php` 會自動補上。
 4. **開一個命令列視窗跑 worker，一直開著**：
    ```
    C:\xampp\php\php.exe C:\xampp\stock_data\worker.php
@@ -168,6 +173,7 @@ php tests/trade_test.php     # 撮合規則（各時段、盤前開盤價、零�
 node tests/indicators.test.js
 node tests/theme_test.js        # 五套 × 深淺的對比、沒有寫死的色碼、圖表色票與 CSS 一致
 node tests/drawing_test.js      # 日期與價格範圍的統計文字
+php tests/admin_test.php     # 管理員、產生與停用邀請碼、變更密碼
 php tests/entry_test.php     # 跑馬燈資料（前一交易日、漲跌、股票清單、模擬資料後備）、首頁輸出
 php tests/history_test.php   # 往前載入（快取、分頁、資料起點、補資料佇列）、畫線存取與權限
 cd tests && npm install && cd .. && php tests/worker_test.php   # 用假富果伺服器跑真的 worker（WebSocket、優先順序、上限、金鑰錯誤）

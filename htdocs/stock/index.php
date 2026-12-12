@@ -9,6 +9,9 @@ if (current_user_id() === null) {
 }
 $csrf = csrf_token();
 $username = $_SESSION['username'] ?? '';
+$st = db()->prepare('SELECT is_admin FROM users WHERE id = ?');
+$st->execute([current_user_id()]);
+$isAdmin = (int)$st->fetchColumn() === 1;
 $v = '20261212c'; // 靜態檔版本，改版時更新避免瀏覽器快取舊檔
 ?>
 <!DOCTYPE html>
@@ -28,7 +31,8 @@ $v = '20261212c'; // 靜態檔版本，改版時更新避免瀏覽器快取舊�
   <div class="top-actions">
     <button type="button" class="btn small theme-toggle" id="theme-toggle" title="切換深色／淺色">淺色</button>
     <button type="button" class="btn small" id="layout-edit">編輯版面</button>
-    <a class="btn small" href="settings.php">設定</a>
+<?php if ($isAdmin): ?>    <a class="btn small" href="admin.php">管理</a>
+<?php endif; ?>    <a class="btn small" href="settings.php">設定</a>
     <form method="post" action="logout.php" class="user">
       <span><?= h($username) ?></span>
       <input type="hidden" name="csrf" value="<?= h($csrf) ?>">

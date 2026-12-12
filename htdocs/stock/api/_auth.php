@@ -68,8 +68,8 @@ function register_user(string $code, string $username, string $password): int
         $st = $pdo->prepare('SELECT * FROM invite_codes WHERE code = ?');
         $st->execute([$code]);
         $inv = $st->fetch();
-        if (!$inv || $inv['used_by'] !== null || $inv['expires_at'] <= $now) {
-            throw new UserError('邀請碼無效、已使用或已過期');
+        if (!$inv || $inv['used_by'] !== null || $inv['expires_at'] <= $now || ($inv['disabled_at'] ?? null) !== null) {
+            throw new UserError('邀請碼無效、已使用、已過期或已停用');
         }
         if (username_taken($pdo, $username)) {
             throw new UserError('這個帳號已經有人用了');
@@ -85,7 +85,7 @@ function create_invite(int $uid): array
 {
     return tx(function (PDO $pdo) use ($uid) {
         $now = now_local();
-        $st = $pdo->prepare('SELECT COUNT(*) FROM invite_codes WHERE created_by = ? AND used_by IS NULL AND expires_at > ?');
+        $st = $pdo->prepare('SELECT COUNT(*) FROM invite_codes WHERE created_by = ? AND used_by IS NULL AND disabled_at IS NULL AND expires_at > ?');
         $st->execute([$uid, $now]);
         $max = (int)config('invite_max_open');
         if ((int)$st->fetchColumn() >= $max) {
@@ -101,11 +101,36 @@ function create_invite(int $uid): array
 
 function list_invites(int $uid): array
 {
-    $st = db()->prepare('SELECT i.code, i.expires_at, i.used_at, u.username AS used_by_name
+    $st = db()->prepare('SELECT i.code, i.expires_at, i.used_at, i.disabled_at, u.username AS used_by_name
                          FROM invite_codes i LEFT JOIN users u ON u.id = i.used_by
                          WHERE i.created_by = ? ORDER BY i.created_at DESC LIMIT 50');
     $st->execute([$uid]);
     return $st->fetchAll();
+}
+
+function is_admin(int $uid): bool
+{
+    $st = db()->prepare('SELECT is_admin FROM users WHERE id = ?');
+    $st->execute([$uid]);
+    return (int)$st->fetchColumn() === 1;
+}
+
+/** 自己改密碼：要輸入目前的密碼 */
+function change_password(int $uid, string $current, string $new): void
+{
+    valid_password($new);
+    $st = db()->prepare('SELECT password_hash FROM users WHERE id = ?');
+    $st->execute([$uid]);
+    if (!password_verify($current, (string)$st->fetchColumn())) {
+        throw new UserError('目前的密碼不對');
+    }
+    db()->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash($new, PASSWORD_DEFAULT), $uid]);
+}
+
+/** 隨機密碼（安裝、重設密碼用；只顯示一次） */
+function random_password(): string
+{
+    return rtrim(strtr(base64_encode(random_bytes(9)), '+/', 'Ab'), '=');
 }
 
 function login_user(int $uid, string $username): void

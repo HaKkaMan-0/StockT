@@ -60,6 +60,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     reset_account($uid);
                     $msg = '模擬帳戶已重設：委託、成交、持倉清空，現金回到 ' . number_format((int)config('initial_cash')) . ' 元。';
                     break;
+                case 'password':
+                    if ((string)($_POST['new_password'] ?? '') !== (string)($_POST['new_password2'] ?? '')) {
+                        throw new UserError('兩次輸入的新密碼不一樣');
+                    }
+                    change_password($uid, (string)($_POST['current_password'] ?? ''), (string)($_POST['new_password'] ?? ''));
+                    $msg = '密碼已更新。';
+                    break;
                 case 'invite':
                     $inv = create_invite($uid);
                     $msg = "新的邀請碼：{$inv['code']}（到 {$inv['expires_at']} 前有效）";
@@ -73,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$st = db()->prepare('SELECT username, fugle_key_enc FROM users WHERE id = ?');
+$st = db()->prepare('SELECT username, fugle_key_enc, is_admin FROM users WHERE id = ?');
 $st->execute([$uid]);
 $user = $st->fetch();
 $plainKey = decrypt_secret($user['fugle_key_enc']);
@@ -109,6 +116,7 @@ $registerUrl = 'register.php?code=';
   <form method="post" action="logout.php" class="user">
     <span><?= h($user['username']) ?></span>
     <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+    <?php if ((int)$user['is_admin']): ?><a class="btn small" href="admin.php">管理</a><?php endif; ?>
     <a class="btn small" href="index.php">回看盤</a>
     <button type="submit" class="btn small">登出</button>
   </form>
@@ -193,6 +201,19 @@ $registerUrl = 'register.php?code=';
   </section>
 
   <section class="panel">
+    <h2>變更密碼</h2>
+    <form method="post" class="pw-form" autocomplete="on">
+      <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+      <input type="hidden" name="action" value="password">
+      <input type="text" name="username" value="<?= h($user['username']) ?>" autocomplete="username" hidden>
+      <label>目前的密碼 <input name="current_password" type="password" required autocomplete="current-password"></label>
+      <label>新密碼（至少 8 個字元） <input name="new_password" type="password" required minlength="8" autocomplete="new-password"></label>
+      <label>再輸入一次新密碼 <input name="new_password2" type="password" required minlength="8" autocomplete="new-password"></label>
+      <button class="btn primary" type="submit">更新密碼</button>
+    </form>
+  </section>
+
+  <section class="panel">
     <h2>邀請朋友</h2>
     <p class="muted">邀請碼 <?= (int)config('invite_days') ?> 天內有效，只能用一次。朋友要用他自己的富果金鑰。</p>
     <form method="post" class="inline-form">
@@ -209,6 +230,7 @@ $registerUrl = 'register.php?code=';
             <td><code><?= h($i['code']) ?></code></td>
             <td><?php
               if ($i['used_at']) echo '已被 ' . h($i['used_by_name']) . ' 使用';
+              elseif ($i['disabled_at']) echo '<span class="muted">已停用</span>';
               elseif ($i['expires_at'] <= $now) echo '<span class="muted">已過期</span>';
               else echo '未使用';
             ?></td>

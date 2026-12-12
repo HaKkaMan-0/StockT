@@ -447,3 +447,13 @@ body.editing .mod-head { height: 30px; }
 .draw-bar .btn:disabled { opacity: .4; }
 .pane.act { box-shadow: inset 0 0 0 2px var(--accent); }
 @media (max-width: 767px) { .draw-bar { flex-wrap: nowrap; overflow-x: auto; } .draw-bar .btn { min-height: 34px; height: 34px; } }
+
+/* ================================================================ 管理頁、變更密碼 */
+.admin-page { max-width: 960px; }
+.table-scroll { overflow-x: auto; }
+.admin-page .t td form { margin: 0; display: inline; }
+.admin-page .inline-form label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--text); }
+.admin-page .inline-form input { flex: none; width: 90px; min-width: 0; margin: 0; }
+.codes { width: 100%; box-sizing: border-box; font-family: var(--font-mono); font-size: 15px; letter-spacing: .06em; resize: vertical; }
+.pw-form { display: grid; gap: 4px; max-width: 360px; }
+.pw-form .btn { justify-self: start; margin-top: 10px; }

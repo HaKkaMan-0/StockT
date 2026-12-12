@@ -1,11 +1,13 @@
 <?php
-// 建立資料庫、第一個帳號與邀請碼（命令列執行）
-//   php seed.php                    建庫；還沒有任何帳號時建立 admin（隨機密碼，印在畫面上）＋一組邀請碼
+// 安裝與帳號管理（命令列執行）。Windows XAMPP：C:\xampp\php\php.exe C:\xampp\stock_data\seed.php …
+//   php seed.php                    安裝：建資料庫；還沒有帳號時建立管理員（問帳號、密碼；直接按 Enter 用 admin 與隨機密碼）
+//                                   並產生 10 組邀請碼（30 天有效），只顯示這一次
+//   php seed.php invite [組數]      再產生邀請碼（預設 1 組，最多 50；--days=天數，預設 30）
+//   php seed.php admin 帳號         把帳號設成管理員；帳號不存在就建立（隨機密碼，只顯示一次）
+//   php seed.php passwd 帳號        忘記密碼：產生新的隨機密碼（只顯示一次）
 //   php seed.php --demo             另外建立本機開發用的 demo / demo1234（不要在對外的伺服器上用）
-//   php seed.php invite             再產生一組邀請碼（由系統產生，不屬於任何人）
 //   php seed.php --reset            刪掉舊資料庫重建（會清掉所有資料）
-// Windows XAMPP：C:\xampp\php\php.exe C:\xampp\stock_data\seed.php
-
+//   --yes                           不問問題，全部用預設值（管理員 admin、隨機密碼）
 declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {
@@ -63,17 +65,81 @@ foreach (migrate_schema($pdo) as $col) {
     echo "已補上欄位 {$col}" . ($col === 'orders.reserved' ? '（舊的未成交買單圈存視為 0，建議撤單重下）' : '') . "。\n";
 }
 
-function new_invite(PDO $pdo, string $now, int $days): string
-{
-    $code = strtoupper(substr(bin2hex(random_bytes(6)), 0, 10));
-    $pdo->prepare('INSERT INTO invite_codes (code, created_by, expires_at, created_at) VALUES (?, NULL, ?, ?)')
-        ->execute([$code, date('Y-m-d H:i:s', strtotime("+$days days")), $now]);
-    return $code;
-}
+require dirname(__DIR__) . '/htdocs/stock/api/_admin.php';
+// 輸入不對（帳號格式、組數…）只印訊息，不印 PHP 錯誤堆疊
+set_exception_handler(function (Throwable $e) {
+    fwrite(STDERR, ($e instanceof UserError ? $e->getMessage() : (string)$e) . "\n");
+    exit(1);
+});
 
-if (($argv[1] ?? '') === 'invite') {
-    echo "邀請碼：" . new_invite($pdo, $now, (int)($config['invite_days'] ?? 7)) . "（" . ($config['invite_days'] ?? 7) . " 天內有效）\n";
-    exit(0);
+$args = array_values(array_filter(array_slice($argv, 1), fn($a) => !str_starts_with($a, '--')));
+$opt = function (string $name, $default) use ($argv) {
+    foreach ($argv as $a) {
+        if (str_starts_with($a, "--$name=")) {
+            return substr($a, strlen($name) + 3);
+        }
+    }
+    return $default;
+};
+$interactive = !in_array('--yes', $argv, true) && function_exists('stream_isatty') && stream_isatty(STDIN);
+$ask = function (string $q, string $default) use ($interactive): string {
+    if (!$interactive) {
+        return $default;
+    }
+    echo $q;
+    $line = fgets(STDIN);
+    return $line === false ? $default : (trim($line) === '' ? $default : trim($line));
+};
+function print_invites(array $r): void
+{
+    echo "邀請碼（每組只能用一次，到 {$r['expires_at']} 前有效）：\n";
+    foreach ($r['codes'] as $c) {
+        echo "  $c\n";
+    }
+    echo "註冊網址：http://localhost/stock/register.php?code=邀請碼\n";
+}
+$days = (int)$opt('days', 30);
+
+switch ($args[0] ?? '') {
+    case 'invite':
+        print_invites(admin_create_invites(null, (int)($args[1] ?? 1), $days));
+        exit(0);
+    case 'admin':
+    case 'passwd':
+        $name = (string)($args[1] ?? '');
+        if ($name === '') {
+            fwrite(STDERR, "請加上帳號，例如：php seed.php {$args[0]} teacher\n");
+            exit(1);
+        }
+        $st = $pdo->prepare('SELECT id, username FROM users WHERE username = ? COLLATE NOCASE');
+        $st->execute([$name]);
+        $u = $st->fetch();
+        if ($args[0] === 'admin') {
+            if ($u) {
+                $pdo->prepare('UPDATE users SET is_admin = 1 WHERE id = ?')->execute([$u['id']]);
+                echo "{$u['username']} 已設為管理員。\n";
+            } else {
+                valid_username($name);
+                $password = random_password();
+                $id = tx(fn(PDO $p) => create_account($p, $name, $password, null));
+                $pdo->prepare('UPDATE users SET is_admin = 1 WHERE id = ?')->execute([$id]);
+                echo "已建立管理員 {$name}，密碼 {$password}（只顯示這一次，登入後可在「設定」改密碼）。\n";
+            }
+        } else {
+            if (!$u) {
+                fwrite(STDERR, "找不到帳號 {$name}\n");
+                exit(1);
+            }
+            $password = random_password();
+            $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash($password, PASSWORD_DEFAULT), $u['id']]);
+            echo "{$u['username']} 的新密碼：{$password}（只顯示這一次，登入後可在「設定」改密碼）。\n";
+        }
+        exit(0);
+    case '':
+        break;
+    default:
+        fwrite(STDERR, "不認得的指令：{$args[0]}（看 seed.php 開頭的說明）\n");
+        exit(1);
 }
 
 $tables = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")->fetchAll(PDO::FETCH_COLUMN);
@@ -119,19 +185,50 @@ function seed_account(string $username, string $password): bool
 }
 
 $cash = number_format((int)$config['initial_cash']);
-if ((int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn() === 0) {
-    // 第一個帳號：隨機密碼，不用固定帳密（之後要給朋友用、放到網路上）
-    $password = rtrim(strtr(base64_encode(random_bytes(9)), '+/', 'Ab'), '=');
-    seed_account('admin', $password);
-    echo "已建立帳號 admin，密碼 {$password}（只顯示這一次，請記下來），初始資金 {$cash} 元。\n";
+$firstInstall = (int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn() === 0;
+if ($firstInstall) {
+    // 第一個帳號是管理員（老師）。密碼不寫死：自己輸入，或直接按 Enter 產生隨機密碼
+    echo "\n建立管理員帳號（老師用；能看使用者、產生與停用邀請碼）\n";
+    while (true) {
+        $adminName = $ask('管理員帳號（英文、數字、底線 3–20 字，直接按 Enter 用 admin）：', 'admin');
+        try {
+            valid_username($adminName);
+            break;
+        } catch (UserError $e) {
+            echo $e->getMessage() . "\n";
+            if (!$interactive) {
+                exit(1);
+            }
+        }
+    }
+    while (true) {
+        $typed = $ask('管理員密碼（至少 8 個字元，會顯示在畫面上；直接按 Enter 自動產生）：', '');
+        try {
+            $password = $typed === '' ? random_password() : valid_password($typed);
+            break;
+        } catch (UserError $e) {
+            echo $e->getMessage() . "\n";
+        }
+    }
+    seed_account($adminName, $password);
+    $pdo->prepare('UPDATE users SET is_admin = 1 WHERE username = ?')->execute([$adminName]);
+    echo $typed === ''
+        ? "已建立管理員 {$adminName}，密碼 {$password}（只顯示這一次，請記下來；登入後可在「設定」改密碼）。\n"
+        : "已建立管理員 {$adminName}（密碼是你剛才輸入的）。\n";
+    echo "初始模擬資金 {$cash} 元。\n\n";
+    print_invites(admin_create_invites(null, 10, $days));
+} elseif ((int)$pdo->query('SELECT COUNT(*) FROM users WHERE is_admin = 1')->fetchColumn() === 0) {
+    // 舊版安裝：seed.php 建的 admin 沒有管理員旗標，補上
+    $n = $pdo->exec("UPDATE users SET is_admin = 1 WHERE username = 'admin'");
+    echo $n ? "已把 admin 設為管理員。\n" : "目前沒有管理員。用 php seed.php admin 帳號 設定一個。\n";
 }
 if (in_array('--demo', $argv, true)) {
     echo seed_account('demo', 'demo1234')
         ? "已建立開發用帳號 demo / demo1234（只在自己電腦上用，不要放到對外的伺服器）。\n"
         : "帳號 demo 已存在，略過。\n";
 }
-
-$open = (int)$pdo->query("SELECT COUNT(*) FROM invite_codes WHERE used_by IS NULL AND expires_at > '$now'")->fetchColumn();
-if ($open === 0) {
-    echo "邀請碼：" . new_invite($pdo, $now, (int)($config['invite_days'] ?? 7)) . "（給朋友在 register.php 註冊用）\n";
+if (!$firstInstall) {
+    $open = (int)$pdo->query("SELECT COUNT(*) FROM invite_codes WHERE used_by IS NULL AND disabled_at IS NULL AND expires_at > '$now'")->fetchColumn();
+    echo "目前還有 {$open} 組未使用的邀請碼（管理員登入後在「管理」頁看；或 php seed.php invite 10 再產生）。\n";
 }
+echo "\n完成。接著開一個命令列視窗執行 worker：php " . __DIR__ . DIRECTORY_SEPARATOR . "worker.php\n";

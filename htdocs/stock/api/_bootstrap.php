@@ -66,6 +66,8 @@ function migrate_schema(PDO $pdo): array
         ['orders', 'reserved', 'INTEGER NOT NULL DEFAULT 0'],   // 審查 M1
         ['quote_cache', 'trade_date', 'TEXT'],                  // 審查 S6：報價是哪一天的
         ['daily_value', 'change', 'REAL'],                     // 首頁跑馬燈：前一交易日漲跌
+        ['users', 'is_admin', 'INTEGER NOT NULL DEFAULT 0'],   // 管理員（老師）
+        ['invite_codes', 'disabled_at', 'TEXT'],               // 管理員停用邀請碼
     ];
     $done = [];
     // 後來新增的表：舊資料庫直接建（和 schema.sql 同一段）
