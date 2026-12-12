@@ -15,7 +15,7 @@ const FUGLE_BASE = 'https://api.fugle.tw/marketdata/v1.0/stock';
 const TWSE_STOCK_DAY = 'https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY';
 const TWSE_STOCK_DAY_ALL = 'https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL';
 
-// K 線刻度：1、5、15、60 分（當天）、240 = 4 小時（近 30 天）、D 日、W 週
+// K 線刻度：1、5、15 分（當天）、60 分與 240 = 4 小時（近 30 天）、D 日、W 週
 const TIMEFRAMES = ['1', '5', '15', '60', '240', 'D', 'W'];
 const STORED_TIMEFRAMES = ['1', '5', '15', '60', 'D'];
 const H4_HISTORY_DAYS = 30;
@@ -409,17 +409,19 @@ function latest_candle_ts(int $uid, string $symbol, string $tf): ?int
 }
 
 /**
- * 給圖表用的 K 線：分 K 只回最近一個交易日；4H 由 60 分 K 合成近 30 天；週 K 由日 K 合成。
+ * 給圖表用的 K 線：1／5／15 分只回最近一個交易日；60 分與 4H 回近 30 天（4H 由 60 分 K 合成）；週 K 由日 K 合成。
  * 回傳 KLineChart 格式：timestamp 毫秒。
  */
 function read_candles(int $uid, string $symbol, string $tf): array
 {
-    if (in_array($tf, ['1', '5', '15', '60'], true)) {
+    if (in_array($tf, ['1', '5', '15'], true)) {
         $last = latest_candle_ts($uid, $symbol, $tf);
         $bars = $last === null ? [] : stored_candles($uid, $symbol, $tf, day_ts(local_dt($last)->format('Y-m-d')));
-    } elseif ($tf === '240') {
+    } elseif ($tf === '60' || $tf === '240') {
+        // 60 分 K 的歷史本來就為 4H 存了近 30 天，60 分也一起回，不要只回當天的 5 根
         $from = day_ts(local_dt()->modify('-' . H4_HISTORY_DAYS . ' days')->format('Y-m-d'));
-        $bars = aggregate_4h(stored_candles($uid, $symbol, '60', $from));
+        $h60 = stored_candles($uid, $symbol, '60', $from);
+        $bars = $tf === '60' ? $h60 : aggregate_4h($h60);
     } else {
         $daily = stored_candles(daily_owner($uid), $symbol, 'D');
         $bars = $tf === 'W' ? aggregate_weekly($daily) : $daily;

@@ -10,7 +10,7 @@
 //   - 看盤那檔（focus）：WebSocket 即時推送五檔（books）與逐筆（trades），共 2 個訂閱
 //   - REST 輪詢，每人每分鐘上限 fugle_rate_limit（預設 55）次，優先順序：
 //       1. 有掛單的股票（順便撮合）
-//       2. 畫面上 K 線圖要的分 K（1 分 K 一檔一分鐘一次，5／15／60 分由它合成）、4H 的歷史 60 分 K
+//       2. 畫面上 K 線圖要的分 K（1 分 K 一檔一分鐘一次，5／15／60 分由它合成）、60 分與 4H 的歷史 60 分 K
 //       3. 畫面上其他要報價的股票（自選股、持倉），每分鐘最多 20 次（審查 D3）
 //       4. 追蹤板塊的代表股（每個板塊 10 檔，最多 5 個板塊），用剩下的額度輪流更新（審查 S2）
 //   - 只抓最近 2 分鐘內畫面上有人要的資料（worker_requests）
@@ -233,7 +233,7 @@ class UserFeed
                 $this->writeIntraday($s, mock_intraday_1m($s));
                 $this->mark("c:$s");
             }
-            if (isset($tfs['240']) && $this->due("h:$s", 3600)) {
+            if ((isset($tfs['60']) || isset($tfs['240'])) && $this->due("h:$s", 3600)) {
                 write_candles($this->uid, $s, '60', mock_hourly_history($s, local_dt()->modify('-' . H4_HISTORY_DAYS . ' days')->format('Y-m-d')));
                 $this->mark("h:$s");
             }
@@ -284,7 +284,7 @@ class UserFeed
                 $this->writeIntraday($s, fugle_intraday_1m($this->uid, $this->key, $s));
                 vlog("使用者 {$this->uid}：$s 1 分 K");
             }
-            if (isset($tfs['240']) && $this->due("h:$s", 6 * 3600)) {
+            if ((isset($tfs['60']) || isset($tfs['240'])) && $this->due("h:$s", 6 * 3600)) {
                 $this->mark("h:$s");
                 $from = local_dt()->modify('-' . H4_HISTORY_DAYS . ' days')->format('Y-m-d');
                 write_candles($this->uid, $s, '60', fugle_hourly_history($this->uid, $this->key, $s, $from, local_dt()->format('Y-m-d')));

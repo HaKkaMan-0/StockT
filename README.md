@@ -76,8 +76,8 @@ tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺
 |---|---|---|
 | 看盤那檔五檔、逐筆 | 富果 WebSocket（books、trades，2 個訂閱） | 即時；斷線時改每 5 秒輪詢 |
 | 有掛單的股票 | 富果 `intraday/quote` | 每 60 秒，優先 |
-| K 線（1／5／15／60 分） | 富果 `intraday/candles` 1 分 K，其他刻度合成 | 畫面上有圖時每 60 秒，一檔一次 |
-| 4 小時 K | 富果 `historical/candles` 60 分 K | 6 小時一次 |
+| K 線（1／5／15／60 分，今天） | 富果 `intraday/candles` 1 分 K，其他刻度合成 | 畫面上有圖時每 60 秒，一檔一次 |
+| 60 分、4 小時 K 的歷史 | 富果 `historical/candles` 60 分 K（近 30 天） | 6 小時一次 |
 | 自選股、持倉報價 | 富果 `intraday/quote` | 畫面上有該模組時每 60 秒，每分鐘最多 20 次 |
 | 追蹤板塊代表股 | 富果 `intraday/quote` | 每個板塊成交值前 10 名，用剩下的額度輪流更新 |
 | 日 K、週 K | 證交所 `STOCK_DAY`（週 K 由日 K 合成） | 30 分鐘一次，不算富果次數 |
@@ -91,7 +91,7 @@ tests/   *_test.php（PHP）、indicators.test.js、fake_fugle.js（假富果伺
 
 ## K 線刻度與指標
 
-刻度：1 分、5 分、15 分、60 分（當天）、4H（近 30 天）、日、週。
+刻度：1 分、5 分、15 分（當天）、60 分與 4H（近 30 天）、日、週。
 **4H 切法**：台股 09:00–13:30 只有 4.5 小時，以 09:00 為起點每 4 小時切一根 → 每天兩根（09:00–13:00、13:00–13:30），與 TradingView 台股 240 分相同。週 K 依 ISO 週合成，時間標在該週第一個交易日。
 
 指標用 KLineChart 的 `registerIndicator` 註冊，演算法來自 Pulse 插件（`indicators.js`，`tests/indicators.test.js` 逐點比對）：

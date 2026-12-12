@@ -33,8 +33,8 @@ $pdo->exec("INSERT INTO user_sectors (user_id, industry_code, sort) VALUES (4, '
 $pdo->prepare('UPDATE users SET fugle_key_enc = ? WHERE id = 2')->execute([encrypt_secret('GOODKEY0123456789')]);
 $pdo->prepare('UPDATE users SET fugle_key_enc = ? WHERE id = 3')->execute([encrypt_secret('WRONGKEY000000000')]);
 foreach ([[1, 'focus', '2330', ''], [1, 'candles', '2330', '5'], [1, 'candles', '2330', 'D'],
-          [2, 'focus', '2330', ''], [2, 'candles', '2330', '1'], [2, 'candles', '2330', '240'],
-          [2, 'quote', '2317', ''], [2, 'quote', '2454', ''], [2, 'quote', '2603', ''], [2, 'quote', '0050', ''],
+          [2, 'focus', '2330', ''], [2, 'candles', '2330', '1'], [2, 'candles', '2317', '60'],
+          [2, 'quote', '2882', ''], [2, 'quote', '2454', ''], [2, 'quote', '2603', ''], [2, 'quote', '0050', ''],
           [3, 'focus', '2330', '']] as [$u, $k, $s, $t]) {
     request_data($u, $k, $s, $t);
 }
@@ -58,9 +58,11 @@ check('報價日期是今天（富果 date 欄位）', $q['is_today'], true);
 check('價格被推送更新（REST 是 1000）', $q['price'] > 1000, true);
 check('五檔來自推送（size 11）', $q['bids'][0]['size'], 11);
 check('1 分 K 20 根', count(read_candles(2, '2330', '1')), 20);
-check('4H：歷史 3 天 × 2 根 + 今天', count(read_candles(2, '2330', '240')) >= 6, true);
+check('只開 60 分 K 也會抓歷史：3 天 × 5 根 + 今天', count(read_candles(2, '2317', '60')) >= 16, true);
+check('4H 用同一批歷史合成', count(read_candles(2, '2317', '240')) >= 6, true);
 check('每分鐘上限 5 次', rate_used(2), 5);
-check('上限內優先：看盤那檔與 K 線先抓（3 次），自選股只輪到 2 檔', count(array_filter(['2317', '2454', '2603', '0050'], fn($s) => read_quote(2, $s) !== null)), 2);
+// 額度 5 次：看盤那檔報價、2330 的 1 分 K、2317 的 1 分 K 與歷史 60 分 K 先用掉 4 次，自選股只輪到 1 檔
+check('上限內優先：看盤那檔與 K 線先抓（4 次），自選股只輪到 1 檔', count(array_filter(['2454', '2603', '0050', '2882'], fn($s) => read_quote(2, $s) !== null)), 1);
 
 echo "金鑰錯誤的使用者\n";
 check('記錄金鑰無效', str_contains(state_get('keyerr:3')['value'] ?? '', '金鑰無效'), true);

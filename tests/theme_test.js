@@ -75,6 +75,12 @@ t('主要按鈕：深色方案深色字、淺色方案白字', () => {
   }
 });
 
+t('下單區窄的時候不溢出：快速價格整排換行、按鈕字不折、可用現金可換行、標題省略', () => {
+  assert.match(css, /\.order-top \{[^}]*flex-wrap: wrap/);
+  assert.match(css, /\.order-quick \{[^}]*min-width: 132px/);
+  assert.match(css, /\.order-quick \.btn \{[^}]*white-space: nowrap/);
+  assert.match(css, /\.mod-title \{[^}]*text-overflow: ellipsis/);
+});
 t('kchart.js 與指標副圖沒有寫死的色碼（都從 StockTChart.PALETTE 取）', () => {
   for (const f of ['js/kchart.js', 'js/modules/indicator.js', 'js/modules/chart.js']) {
     const src = fs.readFileSync(path.join(root, f), 'utf8');

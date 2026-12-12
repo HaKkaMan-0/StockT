@@ -87,6 +87,14 @@ $GLOBALS['MARKET_NOW'] = strtotime('2026-12-10 10:30:00 Asia/Taipei');
 write_candles(1, '2330', '1', [['time' => strtotime('2026-12-10 09:00 Asia/Taipei'), 'open' => 2, 'high' => 2, 'low' => 2, 'close' => 2, 'volume' => 1]]);
 $c = read_candles(1, '2330', '1');
 check('分 K 只回最近一個交易日、時間是毫秒', [count($c), $c[0]['timestamp'], $c[0]['close']], [1, strtotime('2026-12-10 09:00 Asia/Taipei') * 1000, 2.0]);
+write_candles(1, '2330', '60', [
+    ['time' => strtotime('2026-12-08 09:00 Asia/Taipei'), 'open' => 1, 'high' => 1, 'low' => 1, 'close' => 1, 'volume' => 1],
+    ['time' => strtotime('2026-12-09 13:00 Asia/Taipei'), 'open' => 2, 'high' => 2, 'low' => 2, 'close' => 2, 'volume' => 1],
+    ['time' => strtotime('2026-12-10 09:00 Asia/Taipei'), 'open' => 3, 'high' => 3, 'low' => 3, 'close' => 3, 'volume' => 1],
+    ['time' => strtotime('2026-10-01 09:00 Asia/Taipei'), 'open' => 9, 'high' => 9, 'low' => 9, 'close' => 9, 'volume' => 1],
+]);
+check('60 分 K 回近 30 天（不只當天）、超過 30 天的不回', array_column(read_candles(1, '2330', '60'), 'close'), [1.0, 2.0, 3.0]);
+check('4H 用同一批 60 分 K 合成', count(read_candles(1, '2330', '240')), 3);
 check('日 K 存放：模擬行情存自己、有金鑰的用證交所（0）', [daily_owner(1), daily_owner(2)], [1, 0]);
 
 echo "需求登記與呼叫計數\n";

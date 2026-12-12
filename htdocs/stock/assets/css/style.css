@@ -293,8 +293,10 @@ code { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
 
 /* ---------------------------------------------------------------- 下單區 */
 .order-form { padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
-.order-top { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; white-space: nowrap; }
-.order-head { overflow: hidden; text-overflow: ellipsis; }
+/* 窄的時候：可用現金換到下一行，不擠出框外 */
+.order-top { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 6px; font-size: 12px; white-space: nowrap; }
+.order-head { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.order-info { flex: none; }
 .order-seg { display: flex; flex: 1; }
 .order-seg button { flex: 1; padding: 3px 4px; }
 .order-seg button.b.active { background: var(--buy); color: #fff; }
@@ -312,8 +314,10 @@ code { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
 .stepper button:first-child { border-radius: var(--radius) 0 0 var(--radius); border-right: 0; }
 .stepper button:last-child { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; }
 .stepper .unit { display: flex; align-items: center; padding: 0 6px; background: var(--panel-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
-.order-quick { display: flex; gap: 3px; }
-.order-quick .btn { flex: 1; padding: 2px 4px; }
+/* 跌停／平盤／漲停：寬度不夠時整排換到下一行，按鈕字不折行 */
+.order-quick { display: flex; gap: 3px; min-width: 132px !important; }
+.order-quick .btn { flex: 1; min-width: 0; padding: 2px 4px; white-space: nowrap; }
+.order-seg button { white-space: nowrap; }
 .order-est { min-height: 2.2em; color: var(--muted); line-height: 1.1; }
 .order-submit { padding: 6px; font-size: 15px; }
 .order-form .msg { font-size: 12px; min-height: 1em; }
@@ -401,6 +405,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 .mod-body { padding: 0; }
 .mod-head { gap: 6px; }
 body.editing .mod-head { height: 30px; }
+/* 模組標題一律留在標題列內：太長就省略 */
+.mod-head { overflow: hidden; }
+.mod-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* 小按鈕維持原本高度（規範的 .btn 是 36px） */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: var(--text); }
 .btn.small { height: 26px; padding: 0 9px; font-size: 12px; }

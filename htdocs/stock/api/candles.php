@@ -1,6 +1,6 @@
 <?php
 // GET api/candles.php?symbol=2330&tf=5
-// tf：1、5、15、60（當天）、240（4 小時，近 30 天）、D（日）、W（週）。只讀快取並登記需求給 worker。
+// tf：1、5、15（當天）、60 與 240（近 30 天）、D（日）、W（週）。只讀快取並登記需求給 worker。
 declare(strict_types=1);
 require __DIR__ . '/_bootstrap.php';
 require __DIR__ . '/_market.php';
