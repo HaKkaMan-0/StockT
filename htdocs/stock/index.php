@@ -4,7 +4,7 @@ require __DIR__ . '/api/_bootstrap.php';
 
 date_default_timezone_set(config('timezone'));
 if (current_user_id() === null) {
-    header('Location: login.php');
+    header('Location: home.php');
     exit;
 }
 $csrf = csrf_token();

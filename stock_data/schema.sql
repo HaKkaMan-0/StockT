@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS daily_value (
   symbol TEXT NOT NULL,
   trade_value INTEGER NOT NULL,
   close REAL,
+  change REAL,                                     -- 漲跌價差（證交所 STOCK_DAY_ALL 的 Change）
   PRIMARY KEY (date, symbol)
 );
 

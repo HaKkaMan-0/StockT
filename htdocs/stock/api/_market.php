@@ -680,7 +680,7 @@ function twse_daily(string $symbol, string $from, string $to): array
 
 /**
  * 證交所 OpenAPI STOCK_DAY_ALL：最近一個交易日全部上市股票。
- * 回傳 [{date, symbol, name, open, high, low, close, volume(張), trade_value}]。欄位名稱待實測。
+ * 回傳 [{date, symbol, name, open, high, low, close, volume(張), trade_value, change}]。欄位名稱待實測。
  */
 function twse_parse_stock_day_all(array $rows, string $fallbackDate): array
 {
@@ -702,6 +702,7 @@ function twse_parse_stock_day_all(array $rows, string $fallbackDate): array
             'close' => $close,
             'volume' => intdiv((int)num_or_null($r['TradeVolume'] ?? 0), 1000),
             'trade_value' => (int)num_or_null($r['TradeValue'] ?? 0),
+            'change' => num_or_null(str_replace(['+', 'X'], '', (string)($r['Change'] ?? ''))),
         ];
     }
     return $out;

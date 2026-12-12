@@ -4,8 +4,12 @@
 (function () {
   'use strict';
   const { el } = U;
-  const saved = localStorage.getItem('stockt.symbol');
+  // 首頁跑馬燈點一檔會帶 ?symbol=，用完從網址拿掉（重新整理不會一直切回去）
+  const fromUrl = (new URLSearchParams(location.search).get('symbol') || '').toUpperCase();
+  if (fromUrl) history.replaceState(null, '', location.pathname);
+  const saved = U.validSymbol(fromUrl) ? fromUrl : localStorage.getItem('stockt.symbol');
   Store.set('symbol', saved && U.validSymbol(saved) ? saved : '2330');
+  if (U.validSymbol(fromUrl)) localStorage.setItem('stockt.symbol', fromUrl);
   const tf = localStorage.getItem('stockt.tf');
   Store.set('tf', KChart.TIMEFRAMES.includes(tf) ? tf : 'D');
 

@@ -16,6 +16,7 @@ Git 的結構和 XAMPP 一樣：`htdocs/stock/` → `C:\xampp\htdocs\stock\`，`
 
 ```
 htdocs/stock/
+  home.php             入口首頁（未登入時 index.php 導到這裡）
   index.php            看盤主頁（版面引擎 + 模組）
   login.php  register.php（邀請碼）  logout.php  settings.php（富果金鑰、板塊、重設資金、邀請碼）
   config/default-layout.json   預設版面（電腦、手機各一份）
@@ -83,7 +84,7 @@ tests/   *_test.php（PHP）、indicators.test.js、theme_test.js、drawing_test
 | 自選股、持倉報價 | 富果 `intraday/quote` | 畫面上有該模組時每 60 秒，每分鐘最多 20 次 |
 | 追蹤板塊代表股 | 富果 `intraday/quote` | 每個板塊成交值前 10 名，用剩下的額度輪流更新 |
 | 日 K、週 K | 證交所 `STOCK_DAY`（週 K 由日 K 合成） | 30 分鐘一次，不算富果次數 |
-| 全市場收盤、成交值 | 證交所 `STOCK_DAY_ALL` | 每天 14:30 後一次 |
+| 全市場收盤、成交值、漲跌（首頁跑馬燈） | 證交所 `STOCK_DAY_ALL` | 每天 14:30 後一次 |
 | 股票清單與產業 | 富果 `intraday/tickers` | 每天離峰時段一次 |
 
 - 每人每分鐘富果 REST 上限 `fugle_rate_limit`（預設 55，免費方案 60），收到 429 暫停到下一分鐘。
@@ -119,6 +120,14 @@ K 線圖上方工具列：線段、水平線、矩形、斐波那契回撤、日
 - 圖表樣式由 `assets/js/chart-theme.js`（`StockTChart.styles()`）產生；指標線用系列色 s1–s4；分 K、4H 的第 1 格現價線和昨收比。
 - 資料狀態：worker 停止 → 頁面頂端整條橫幅；報價延遲 → 「延遲 · HH:MM 更新」；沒有富果金鑰 → 代號旁「模擬行情」。正常時不顯示「即時」。
 - 負號用「−」，漲跌帶 ▲▼，價格小數位跟升降單位走。
+
+## 入口網站
+
+`home.php`（首頁）、`login.php`、`register.php` 依美術總監的入口網站設計：共用頁首（sticky）與報價跑馬燈，版面片段在 `api/_entry.php`，樣式 `assets/css/entry.css`，互動 `assets/js/entry.js`。大字 STOCKT 用自架的 Archivo 900（`assets/fonts/`，只有拉丁字母，SIL OFL 1.1）。
+
+- **跑馬燈**：證交所**前一交易日收盤**（`daily_value`，worker 每天抓一次 `STOCK_DAY_ALL`），不用即時報價，訪客和已登入看同一份。漲跌用證交所的漲跌價差，沒有就跟再前一天比。股票是有人追蹤的板塊各取成交值前 3 名，不足 20 檔用全市場成交值補（最多 30 檔）。還沒抓到證交所資料時用模擬行情，並標明「模擬資料」。點一檔：已登入進看盤頁切到那檔（`index.php?symbol=`），未登入去登入頁。用 JS（requestAnimationFrame）推動；滑鼠移上去或鍵盤 Tab 進來暫停，有暫停／播放鈕，系統設了減少動態效果時先停著。
+- **開發者**：首頁最底三格，資料在 `config/developers.json`（照片放 `assets/img/`，3:4）。
+- 登入、註冊只換版面，PHP 邏輯、欄位、錯誤訊息不變；`register.php?code=XXX` 帶入邀請碼（自動大寫）。
 
 ## 看盤版面
 
@@ -159,6 +168,7 @@ php tests/trade_test.php     # 撮合規則（各時段、盤前開盤價、零�
 node tests/indicators.test.js
 node tests/theme_test.js        # 五套 × 深淺的對比、沒有寫死的色碼、圖表色票與 CSS 一致
 node tests/drawing_test.js      # 日期與價格範圍的統計文字
+php tests/entry_test.php     # 跑馬燈資料（前一交易日、漲跌、股票清單、模擬資料後備）、首頁輸出
 php tests/history_test.php   # 往前載入（快取、分頁、資料起點、補資料佇列）、畫線存取與權限
 cd tests && npm install && cd .. && php tests/worker_test.php   # 用假富果伺服器跑真的 worker（WebSocket、優先順序、上限、金鑰錯誤）
 ```
@@ -166,7 +176,7 @@ cd tests && npm install && cd .. && php tests/worker_test.php   # 用假富果�
 ## 待實測（開發環境連不到富果與證交所）
 
 - 富果：每分鐘 60 次是否所有日內 API 共用；免費方案能否訂閱 books；WebSocket 訊息格式；`/intraday/tickers` 的 `industry` 參數；歷史分 K 實際能往前查多久（目前照文件寫 2023-05-23 起）；有沒有類股指數。
-- 證交所：`STOCK_DAY` 與 `STOCK_DAY_ALL` 用真實資料測；只有上市股票，上櫃（櫃買中心）還沒做。
+- 證交所：`STOCK_DAY` 與 `STOCK_DAY_ALL` 用真實資料測（含 `Change` 漲跌欄位的格式）；只有上市股票，上櫃（櫃買中心）還沒做。
 - 國定休市日要手動寫進 `config.php` 的 `holidays`。
 
 ## 還沒做
@@ -177,4 +187,6 @@ cd tests && npm install && cd .. && php tests/worker_test.php   # 用假富果�
 
 ## 授權標示
 
-圖表 [KLineChart](https://klinecharts.com/)（Apache 2.0，`assets/vendor/klinecharts/` 附 LICENSE 與 NOTICE）。行情來自富果 MarketData 與證交所；依富果規範一人一帳號、不轉售或提供給第三人；證交所網站資料只供自己使用。
+圖表 [KLineChart](https://klinecharts.com/)（Apache 2.0，`assets/vendor/klinecharts/` 附 LICENSE 與 NOTICE）。行情來自富果 MarketData 與證交所；依富果規範一人一帳號、不轉售或提供給第三人；證交所網站資料只供自己使用。首頁跑馬燈只用證交所 OpenAPI（`openapi.twse.com.tw`，政府資料開放授權）的前一交易日收盤，頁尾標示來源。
+
+字型 Archivo 900（SIL Open Font License 1.1，`assets/fonts/OFL-Archivo.txt`）。

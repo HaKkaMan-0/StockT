@@ -1,0 +1,8 @@
+{
+  "_說明": "首頁「開發者」三格。photo 填 assets/img/ 底下的檔名（3:4 直式，例如 assets/img/dev1.jpg），空字串顯示佔位圖。其他欄位空字串顯示「待提供」。",
+  "developers": [
+    { "name": "同學 1", "role": "", "bio": "", "done": [], "photo": "" },
+    { "name": "同學 2", "role": "", "bio": "", "done": [], "photo": "" },
+    { "name": "同學 3", "role": "", "bio": "", "done": [], "photo": "" }
+  ]
+}
