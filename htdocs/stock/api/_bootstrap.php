@@ -31,6 +31,7 @@ function config(?string $key = null)
             'db_user' => 'root',
             'db_pass' => '',
             'build_id' => '',                // 免安裝版的打包標記（留空＝不檢查）
+            'db_lock_wait' => 10,            // tx() 等寫入鎖最多幾秒，等不到丟 DbBusy（測試會調短）
             'app_key' => '',                 // 加密每人富果金鑰用（base64 的 32 bytes）
             'allow_mock' => true,            // 沒填富果金鑰的人用模擬行情
             'daily_source' => 'auto',        // auto / twse / mock
@@ -196,12 +197,18 @@ function db_check_ready(PDO $pdo): void
     }
 }
 
+/** 從本機開的網頁（只看 REMOTE_ADDR，不看 X-Forwarded-For 之類可以偽造的標頭） */
+function is_local_request(): bool
+{
+    return in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
+}
+
 /** 一鍵建立資料庫可不可以用：免安裝版（有 build_id 和 data/stockt.sql）、從本機開的網頁 */
 function db_setup_allowed(): bool
 {
     return (string)config('build_id') !== ''
         && is_file(STOCK_DATA_DIR . '/stockt.sql')
-        && in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
+        && is_local_request()
         && preg_match('/^[A-Za-z0-9_]{1,64}$/', (string)config('db_name'));
 }
 
@@ -377,8 +384,8 @@ function tx(callable $fn)
         return $fn($pdo);
     }
     $lock = substr('stockt_tx_' . config('db_name'), 0, 64);
-    $st = $pdo->prepare('SELECT GET_LOCK(?, 10)');
-    $st->execute([$lock]);
+    $st = $pdo->prepare('SELECT GET_LOCK(?, ?)');
+    $st->execute([$lock, (int)config('db_lock_wait')]);
     if ((int)$st->fetchColumn() !== 1) {
         throw new DbBusy('資料庫忙碌中');
     }
@@ -586,8 +593,11 @@ function valid_symbol($s): string
     return $s;
 }
 
-// 網頁（非 API、非命令列）：資料庫忙碌時給一句話，不丟 PHP 錯誤堆疊。API 由 api_init() 另外處理。
+// 網頁（非 API、非命令列）：
+//   1. 先連資料庫、檢查有沒有匯入（§7）：說明頁要在頁面輸出任何東西之前顯示，不能夾在半頁 HTML 中間
+//   2. 資料庫忙碌時給一句話，不丟 PHP 錯誤堆疊。API 由 api_init() 另外處理。
 if (PHP_SAPI !== 'cli' && !str_contains($_SERVER['SCRIPT_NAME'] ?? '', '/api/')) {
+    db();
     set_exception_handler(function (Throwable $e) {
         if ($e instanceof DbBusy) {
             setup_page('系統忙碌中，請再試一次', ['<p>請稍等幾秒後重新整理這一頁。</p>'], '系統忙碌中，請再試一次', 503);

@@ -13,7 +13,7 @@ $GLOBALS['TEST_DB_CONF'] = [
     'db_user' => getenv('STOCKT_TEST_USER') ?: 'root',
     'db_pass' => getenv('STOCKT_TEST_PASS') ?: '',
 ];
-$GLOBALS['TEST_CONFIG'] = $GLOBALS['TEST_DB_CONF'] + ['db_name' => $GLOBALS['TEST_DB'], 'app_key' => base64_encode(random_bytes(32)), 'fugle_base' => 'http://127.0.0.1:9', 'allow_mock' => true, 'force_market_open' => false, 'initial_cash' => 1000000, 'holidays' => ['2027-01-01'], 'twse_holidays_url' => ''];
+$GLOBALS['TEST_CONFIG'] = $GLOBALS['TEST_DB_CONF'] + ['db_name' => $GLOBALS['TEST_DB'], 'app_key' => base64_encode(random_bytes(32)), 'fugle_base' => 'http://127.0.0.1:9', 'allow_mock' => true, 'force_market_open' => false, 'initial_cash' => 1000000, 'holidays' => ['2027-01-01'], 'twse_holidays_url' => '', 'db_lock_wait' => 2];
 file_put_contents($GLOBALS['TEST_DIR'] . '/config.php', '<?php return ' . var_export($GLOBALS['TEST_CONFIG'], true) . ';');
 putenv('STOCK_DATA_DIR=' . $GLOBALS['TEST_DIR']);
 

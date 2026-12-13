@@ -1,9 +1,9 @@
 # StockT：台股看盤＋模擬下單
 
-在本機 XAMPP 上跑的台股看盤網站（PHP + SQLite + 原生 JavaScript），之後要給朋友用、部署到 Cloudflare。**全部是模擬交易，不接券商。**
+在本機 XAMPP 上跑的台股看盤網站（PHP + MySQL／MariaDB + 原生 JavaScript），之後要給朋友用、部署到 Cloudflare。**全部是模擬交易，不接券商。**
 
 - 邀請碼註冊，每個人用**自己的富果金鑰**（加密存在伺服器，不送到瀏覽器），行情只給自己看。
-- 常駐程式 `worker.php` 抓富果與證交所資料寫進 SQLite，瀏覽器只讀快取。看盤那檔用 WebSocket 即時推送五檔與逐筆。
+- 常駐程式 `worker.php` 抓富果與證交所資料寫進 MySQL，瀏覽器只讀快取。看盤那檔用 WebSocket 即時推送五檔與逐筆。
 - 看盤主頁是可自訂的模組版面（電腦 12 欄、手機 4 欄），K 線用 **KLineChart**，可**多圖分割**（1／2／4 格）。
 - 模擬撮合：整股限價 ROD＋市價、零股限價、圈存、13:30 失效、手續費與證交稅。
 - 沒有富果金鑰的人用**模擬行情**（可重現的隨機走勢），方便開發與報告截圖。
@@ -32,32 +32,41 @@ htdocs/stock/
     api.js  store.js  poller.js  util.js  layout.js  kchart.js  trading.js  indicators.js  app.js
     modules/  quote  orderbook  timeframe  chart  indicator  order  account  positions  orders  watchlist
   assets/vendor/klinecharts/   KLineChart 10.1.1（Apache 2.0，附 LICENSE、NOTICE）
+tools/
+  export-sql.php  make-portable-zip.sh  make-zip.sh  make-pdf.js
 stock_data/
   schema.sql  seed.php  worker.php  config.example.php
-  config.php、app.sqlite   ← 自己產生，不進 Git
-tests/   *_test.php（PHP）、indicators.test.js、theme_test.js、drawing_test.js、fake_fugle.js（假富果伺服器）
+  config.php   ← 自己產生（MySQL 連線設定、app_key），不進 Git
+tests/   *_test.php（PHP，跑在 MariaDB）、indicators.test.js、theme_test.js、drawing_test.js、fake_fugle.js（假富果伺服器）
 ```
 
 ## 安裝（Windows + XAMPP）
 
-> **免安裝版**：`tools/make-portable-zip.sh` 打包一個資料夾，丟進 htdocs、開 Apache 就能用（data/ 裡已有資料庫與管理員；沒有 worker 時由網頁請求順便更新行情，見 `api/_engine.php`）。
+> **免安裝版**：`tools/make-portable-zip.sh` 打包一個資料夾，丟進 htdocs、開 Apache 和 MySQL、在 phpMyAdmin 匯入 `data/stockt.sql` 就能用（stockt.sql 裡已有管理員與邀請碼；沒匯入時網頁有「建立資料庫」按鈕；沒有 worker 時由網頁請求順便更新行情，見 `api/_engine.php`）。
 > 給組員和老師的完整步驟（含管理員、邀請碼、常見錯誤）在 [INSTALL.md](INSTALL.md)（交付時轉成 PDF 放進 zip，見該檔最後一節）。下面是開發者的簡要版。
 
 1. 依上面對應把兩個資料夾放好。
-2. `C:\xampp\php\php.ini` 確認這幾行前面**沒有分號**，改完重啟 Apache：
+2. `C:\xampp\php\php.ini` 確認這幾行前面**沒有分號**（XAMPP 預設已開），改完重啟 Apache；XAMPP 的 MySQL 要 Start：
    ```
-   extension=pdo_sqlite
-   extension=sqlite3
+   extension=pdo_mysql
    extension=curl
    extension=openssl
    ```
    **HTTPS 憑證（Windows 常見問題）**：curl 與 WebSocket 是兩套設定，都要能找到 CA 憑證檔，不要關掉驗證。
    在 `config.php` 設 `'ca_file' => 'C:\\xampp\\apache\\bin\\curl-ca-bundle.crt'`，程式會同時用在 curl 和 WebSocket；
    或在 php.ini 同時設 `curl.cainfo` 與 `openssl.cafile` 指到同一個檔案。
-3. 建資料庫（第一次會自動建 `config.php` 與隨機 `app_key`）：
+3. 建資料庫（第一次會自動建 `config.php` 與隨機 `app_key`；用 XAMPP 預設 root、空密碼連 MySQL，自動 `CREATE DATABASE stockt`）：
    ```
    C:\xampp\php\php.exe C:\xampp\stock_data\seed.php
    ```
+
+### 資料庫（MySQL／MariaDB）
+
+- `schema.sql` 是唯一來源（InnoDB、utf8mb4_unicode_ci；帳號唯一索引靠 collation 不分大小寫）。沒有自動補欄位：改 schema 要重建（`seed.php --reset`）。
+- 連線：`db()`（`api/_bootstrap.php`）關掉模擬預處理（`LIMIT ?` 綁整數、取回 int／float）、固定 `sql_mode`。連不上或還沒匯入時依錯誤代碼顯示說明頁（E1 沒有 pdo_mysql、E2 連不到、E3 帳密、E4 沒匯入、E5 其他、E6 打包標記不符），不顯示密碼。
+- 寫入交易 `tx()`：先 `GET_LOCK('stockt_tx_<資料庫名>')` 再開交易，保住「同時只有一個寫入交易」（下單圈存、撮合、撤單、網頁順便跑行情）。拿不到鎖丟 `DbBusy`：API 回 503「系統忙碌中，請再試一次」，worker 記 log 下一輪重試。改 orders、sim_accounts、positions、fills 一律在 `tx()` 內。
+- `key`、`change` 是保留字，SQL 裡一律加反引號。新增／覆寫用 `REPLACE INTO`，略過重複用 `ON DUPLICATE KEY UPDATE 主鍵 = 主鍵`（不用 `INSERT IGNORE`）。
+- 免安裝版：`tools/export-sql.php` 匯出 `stockt.sql`（最後一句是打包標記 `app_state.stockt_build`，和 `config.php` 的 `build_id` 比對）。
    第一次會問管理員帳號與密碼（直接按 Enter：`admin` 與隨機密碼，只印一次），並產生 10 組邀請碼。
    - 管理員（老師）登入後有「管理」頁（`admin.php`）：產生、停用邀請碼，看使用者。
    - `seed.php invite 10 --days=60` 再產生邀請碼；`seed.php admin 帳號` 設管理員；`seed.php passwd 帳號` 重設密碼。
@@ -105,7 +114,7 @@ tests/   *_test.php（PHP）、indicators.test.js、theme_test.js、drawing_test
 
 刻度：1 分、5 分、15 分（當天）、60 分與 4H（近 30 天）、日、週。往左拖到最舊一根會自動往前載入（KLineChart 10 的分段載入）。
 
-**往前載入**：`candles.php?before=毫秒` 先讀 SQLite 快取，不夠一頁才在 `history_requests` 排一筆，worker 下一輪去抓（富果分 K 從 2023-05-23 起、日 K 從 2010 起；一次查詢不超過一年）；前端每 1.5 秒問一次，最多等 18 秒。抓回來是空的就記下這檔的資料起點，之後不再問。4H 由 60 分 K、週 K 由日 K 合成；日 K 沿用證交所（不花富果次數、所有人共用）。
+**往前載入**：`candles.php?before=毫秒` 先讀資料庫快取，不夠一頁才在 `history_requests` 排一筆，worker 下一輪去抓（富果分 K 從 2023-05-23 起、日 K 從 2010 起；一次查詢不超過一年）；前端每 1.5 秒問一次，最多等 18 秒。抓回來是空的就記下這檔的資料起點，之後不再問。4H 由 60 分 K、週 K 由日 K 合成；日 K 沿用證交所（不花富果次數、所有人共用）。
 **4H 切法**：台股 09:00–13:30 只有 4.5 小時，以 09:00 為起點每 4 小時切一根 → 每天兩根（09:00–13:00、13:00–13:30），與 TradingView 台股 240 分相同。週 K 依 ISO 週合成，時間標在該週第一個交易日。
 
 指標用 KLineChart 的 `registerIndicator` 註冊，演算法來自 Pulse 插件（`indicators.js`，`tests/indicators.test.js` 逐點比對）：
@@ -176,11 +185,20 @@ K 線圖上方工具列：線段、水平線、矩形、斐波那契回撤、日
 
 ## 安全
 
-PDO prepared statements；`password_hash`／`password_verify`、登入後 `session_regenerate_id`；所有 POST（含登入、登出、註冊）檢查 CSRF；user_id 一律從 session 取；畫面一律用 `textContent`；富果金鑰 AES-256-GCM 加密（`app_key` 在 web root 外的 `config.php`）；`config.php`、`app.sqlite` 不進 Git；`api/_*.php` 直接開會 404 並由 `.htaccess` 擋掉；下單參數後端重驗。
+PDO prepared statements；`password_hash`／`password_verify`、登入後 `session_regenerate_id`；所有 POST（含登入、登出、註冊）檢查 CSRF；user_id 一律從 session 取；畫面一律用 `textContent`；富果金鑰 AES-256-GCM 加密（`app_key` 在 web root 外的 `config.php`）；`config.php` 不進 Git（資料庫帳密也在裡面）；`api/_*.php` 直接開會 404 並由 `.htaccess` 擋掉；下單參數後端重驗。
 
 ## 測試
 
+PHP 測試跑在 MySQL／MariaDB：每支測試建一個 `stockt_test_<pid>_<隨機>` 資料庫，結束時（含中途出錯）刪掉。連線用環境變數 `STOCKT_TEST_HOST`／`_PORT`／`_USER`／`_PASS`（預設 127.0.0.1:3306、root、空密碼），帳號要能建立和刪除資料庫。
+
 ```
+# Linux 開發機：sudo apt install mariadb-server && sudo service mariadb start
+# （root 要能用密碼登入：ALTER USER 'root'@'localhost' IDENTIFIED VIA mysql_native_password USING PASSWORD('') OR unix_socket;）
+for t in tests/*_test.php; do php $t | tail -1; done     # 全部 PHP 測試
+```
+
+```
+php tests/mysql_test.php     # MySQL 專屬：帳號大小寫、BIGINT、key／change、併發下單只圈存一筆、DbBusy、每個 LIMIT ?、自選股、stockt.sql 匯出匯入、E2–E6、一鍵建立
 php tests/auth_test.php      # 註冊、邀請碼、金鑰加密
 php tests/market_test.php    # 時段、漲跌停、證交所解析、K 線合成、快取、呼叫上限、模擬行情
 php tests/layout_test.php    # 版面驗證、多圖分割設定
