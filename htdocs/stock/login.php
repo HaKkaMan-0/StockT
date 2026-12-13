@@ -8,7 +8,7 @@ date_default_timezone_set(config('timezone'));
 start_session();
 
 if (current_user_id() !== null) {
-    header('Location: index.php');
+    header('Location: dashboard.php');
     exit;
 }
 
@@ -25,7 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $user = $st->fetch();
         if ($user && password_verify($password, $user['password_hash'])) {
             login_user((int)$user['id'], $user['username']);
-            header('Location: index.php');
+            header('Location: dashboard.php');
             exit;
         }
         $error = '帳號或密碼錯誤';

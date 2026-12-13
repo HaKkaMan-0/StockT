@@ -104,6 +104,7 @@
       <div class="mod-body"></div>
       <div class="mod-resize" title="拖曳調整大小"></div>`;
     $('.mod-title', el).textContent = def?.title || it.id;
+    el.setAttribute('aria-label', def?.title || it.id);
     L.root.appendChild(el);
     const body = $('.mod-body', el);
     let inst = null;
@@ -288,5 +289,39 @@
     });
   }
 
-  window.Layout = { init, get state() { return L; } };
+  /**
+   * 唯讀固定版面（儀表板、熱力圖第一階段，tech 3.6）：讀版面設定檔的 grid.desktop＋desktop，
+   * 裝置固定 desktop（不因視窗變窄切手機、不打 layout.php），沒有拖拉與「編輯版面」；視窗變寬變窄只重排。
+   * 每個模組依內容寬加 .is-narrow（< 480px）／.is-wide（art 0.1）。
+   */
+  async function initStatic(root, url) {
+    L.root = root;
+    L.device = 'desktop';
+    const cfg = await fetch(url).then((r) => {
+      if (!r.ok) throw new Error(`版面設定檔讀取失敗（HTTP ${r.status}）`);
+      return r.json();
+    });
+    L.grid = cfg.grid?.desktop || { cols: 12, rowHeight: 34, gap: 8 };
+    L.items = Array.isArray(cfg.desktop) ? cfg.desktop : [];
+    L.meta = {};
+    document.body.dataset.device = 'desktop';
+    remountAll();
+    const ro = new ResizeObserver((entries) => {
+      entries.forEach((e) => {
+        const mod = e.target.closest('.mod');
+        const w = e.contentRect.width;
+        mod.classList.toggle('is-narrow', w < 480);
+        mod.classList.toggle('is-wide', w >= 480);
+      });
+    });
+    L.mounted.forEach((m) => ro.observe(m.body));
+    let t = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(t);
+      t = setTimeout(layoutAll, 150);
+    });
+    return L;
+  }
+
+  window.Layout = { init, initStatic, get state() { return L; } };
 })();

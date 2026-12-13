@@ -1,5 +1,5 @@
 <?php
-// 入口首頁：訪客看介紹＋登入／註冊；已登入的人按鈕換成「進入看盤」。
+// 入口首頁：訪客看介紹＋登入／註冊；已登入的人按鈕換成「進入儀表板」。
 declare(strict_types=1);
 require __DIR__ . '/api/_bootstrap.php';
 require __DIR__ . '/api/_entry.php';
@@ -49,7 +49,7 @@ entry_head('StockT｜更好的看盤介面');
       <p class="tagline">更好的看盤介面</p>
       <div class="cta">
         <?php if ($member): ?>
-        <a class="btn pri big" href="index.php">進入看盤</a>
+        <a class="btn pri big" href="dashboard.php">進入儀表板</a>
         <?php else: ?>
         <a class="btn pri big" href="register.php">用邀請碼註冊</a><a class="btn ghost big" href="login.php">登入</a>
         <?php endif; ?>

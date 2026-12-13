@@ -31,7 +31,7 @@ function entry_head(string $title): void
 <?php
 }
 
-/** 頁首：首頁才有段落錨點；右邊依登入狀態顯示「登入／註冊」或「進入看盤」 */
+/** 頁首：首頁才有段落錨點；右邊依登入狀態顯示「登入／註冊」或「進入儀表板」 */
 function entry_header(string $page, bool $member): void
 {
     ?>
@@ -43,7 +43,7 @@ function entry_header(string $page, bool $member): void
   <div class="hd-act">
     <button type="button" class="icon-btn" id="themeBtn" title="切換深色／淺色">淺色</button>
     <?php if ($member): ?>
-    <span class="member"><a class="pill" href="index.php">進入看盤</a></span>
+    <span class="member"><a class="pill" href="dashboard.php">進入儀表板</a></span>
     <?php else: ?>
     <span class="guest"><?php if ($page !== 'login'): ?><a class="hd-link" href="login.php">登入</a><?php endif; ?><?php if ($page !== 'register'): ?><a class="pill" href="register.php">註冊</a><?php endif; ?></span>
     <?php endif; ?>

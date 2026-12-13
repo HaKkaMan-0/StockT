@@ -7,7 +7,7 @@ require __DIR__ . '/api/_entry.php';
 date_default_timezone_set(config('timezone'));
 start_session();
 if (current_user_id() !== null) {
-    header('Location: index.php');
+    header('Location: dashboard.php');
     exit;
 }
 

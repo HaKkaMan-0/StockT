@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/api/_bootstrap.php';
+require __DIR__ . '/api/_page.php';
 
 date_default_timezone_set(config('timezone'));
 if (current_user_id() === null) {
@@ -9,9 +10,7 @@ if (current_user_id() === null) {
 }
 $csrf = csrf_token();
 $username = $_SESSION['username'] ?? '';
-$st = db()->prepare('SELECT is_admin FROM users WHERE id = ?');
-$st->execute([current_user_id()]);
-$isAdmin = (int)$st->fetchColumn() === 1;
+$isAdmin = page_is_admin(current_user_id());
 $v = '20261212c'; // 靜態檔版本，改版時更新避免瀏覽器快取舊檔
 ?>
 <!DOCTYPE html>
@@ -25,23 +24,7 @@ $v = '20261212c'; // 靜態檔版本，改版時更新避免瀏覽器快取舊�
 <script>/* 主題與配色先套上，避免閃一下 */(function(d,s){var t=s.getItem('stockt.theme'),c=s.getItem('stockt.scheme');d.setAttribute('data-theme',t==='light'?'light':'dark');d.setAttribute('data-scheme',/^(gold|night|sea|paper|neon)$/.test(c)?c:'gold');})(document.documentElement,localStorage);</script>
 </head>
 <body>
-<header class="topbar">
-  <div class="brand">StockT <span class="muted">台股看盤 · 模擬下單</span></div>
-  <div id="status" class="status top-status"></div>
-  <div class="top-actions">
-    <button type="button" class="btn small theme-toggle" id="theme-toggle" title="切換深色／淺色">淺色</button>
-    <button type="button" class="btn small" id="layout-edit">編輯版面</button>
-<?php if ($isAdmin): ?>    <a class="btn small" href="admin.php">管理</a>
-<?php endif; ?>    <a class="btn small" href="settings.php">設定</a>
-    <form method="post" action="logout.php" class="user">
-      <span><?= h($username) ?></span>
-      <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
-      <button type="submit" class="btn small">登出</button>
-    </form>
-  </div>
-</header>
-
-<div id="status-banner" role="alert"></div>
+<?php page_header('index', $username, $csrf, $isAdmin, '<button type="button" class="btn small" id="layout-edit">編輯版面</button>'); ?>
 
 <div id="layout-bar" class="layout-bar" hidden>
   <b>編輯版面</b>

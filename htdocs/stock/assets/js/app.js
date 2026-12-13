@@ -13,8 +13,11 @@
   const tf = localStorage.getItem('stockt.tf');
   Store.set('tf', KChart.TIMEFRAMES.includes(tf) ? tf : 'D');
 
+  const remember = (s) => { try { const r = JSON.parse(localStorage.getItem('stockt.recent') || '[]').filter((x) => x !== s); localStorage.setItem('stockt.recent', JSON.stringify([s, ...r].slice(0, 8))); } catch (e) { /* 忽略 */ } };
+  remember(Store.get('symbol'));
   Store.on('symbol', (s) => {
     localStorage.setItem('stockt.symbol', s);
+    remember(s); // 儀表板 d-shortcut「最近看過」（存 8 筆、顯示 6 筆）
     Store.set('quote', null);
     Store.set('symbolName', null);
     Store.set('orderPrice', null);
