@@ -90,7 +90,7 @@ $rep = [
     "    'build_id' => '',           // 不要改：用來確認資料庫是這份網站附的版本（完整安裝版留空，不檢查）" =>
         "    'build_id' => " . $q($build) . ", // 不要改：用來確認資料庫是這份網站附的版本",
     "    'db_name' => 'stockt',      // 資料庫名稱（seed.php 會自動建立）" =>
-        "    'db_name' => " . $q($dbname) . ",      // 要跟 stockt.sql 建立的資料庫名稱一樣（預設 $dbname）",
+        "    'db_name' => " . $q($dbname) . ",      // 要跟 stockt.sql 建立的資料庫名稱一樣（預設 {$dbname}）",
 ];
 if ($final === '1') {
     $rep["// 由 seed.php 自動複製成 config.php 並填好 app_key。config.php 已列在 .gitignore，不會進 Git。\n"] =
