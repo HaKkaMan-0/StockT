@@ -11,7 +11,7 @@ market_holidays_reload();
 /** 直接放持倉（成本含手續費）並扣現金 */
 function hold(int $uid, string $sym, int $shares, float $avg): void
 {
-    db()->prepare('INSERT OR REPLACE INTO positions (user_id, symbol, qty_shares, avg_cost) VALUES (?, ?, ?, ?)')->execute([$uid, $sym, $shares, $avg]);
+    db()->prepare('REPLACE INTO positions (user_id, symbol, qty_shares, avg_cost) VALUES (?, ?, ?, ?)')->execute([$uid, $sym, $shares, $avg]);
     db()->prepare('UPDATE sim_accounts SET cash = cash - ? WHERE user_id = ?')->execute([(int)round($avg * $shares), $uid]);
 }
 /** 今天的成交（含委託），並調整現金 */
@@ -89,12 +89,12 @@ check('另一個人之後來也會寫自己的', (int)$pdo->query("SELECT COUNT(
 $GLOBALS['MARKET_NOW'] = $at('2026-12-14 16:05:00');
 daily_equity_snapshots(false);
 check('worker：16:00 後沒有證交所資料也寫全部人、一天一次', [(int)$pdo->query('SELECT COUNT(*) FROM equity_snapshots')->fetchColumn() >= 4, state_get('equity_snap')['value']], [true, '2026-12-14']);
-$pdo->exec("INSERT INTO daily_value (date, symbol, trade_value, close, change) VALUES ('2026-12-14', '2401', 1, 1090, 20), ('2026-12-14', '1501', 1, 197, -2)");
+$pdo->exec("INSERT INTO daily_value (date, symbol, trade_value, close, `change`) VALUES ('2026-12-14', '2401', 1, 1090, 20), ('2026-12-14', '1501', 1, 197, -2)");
 write_equity_snapshot($uid, '2026-12-14');
 $snap = $pdo->query("SELECT * FROM equity_snapshots WHERE user_id = $uid")->fetch();
 check('有今天的證交所收盤：用收盤價、partial 0', [(int)$snap['market_value'], (int)$snap['partial']], [109000 + 197000, 0]);
 $GLOBALS['MARKET_NOW'] = $at('2026-12-13 15:00:00');
-$pdo->exec("DELETE FROM app_state WHERE key = 'equity_snap'");
+$pdo->exec("DELETE FROM app_state WHERE `key` = 'equity_snap'");
 daily_equity_snapshots(true);
 check('休市日不寫', (int)$pdo->query("SELECT COUNT(*) FROM equity_snapshots WHERE date = '2026-12-13'")->fetchColumn(), 0);
 
@@ -102,7 +102,7 @@ echo "臨時休市：判定休市時刪掉當天快照\n";
 $GLOBALS['MARKET_NOW'] = $at('2026-12-14 16:10:00');
 mark_closed_today('no_twse_data');
 check('當天快照刪掉', (int)$pdo->query("SELECT COUNT(*) FROM equity_snapshots WHERE date = '2026-12-14'")->fetchColumn(), 0);
-$pdo->exec("DELETE FROM app_state WHERE key = 'closed_today'");
+$pdo->exec("DELETE FROM app_state WHERE `key` = 'closed_today'");
 market_holidays_reload();
 write_equity_snapshot($uid, '2026-12-14'); // 後面 equity.php 的測試要用
 
@@ -129,7 +129,7 @@ echo "equity.php（區間、start、now）\n";
 $GLOBALS['MARKET_NOW'] = $at('2026-12-15 10:00:00');
 $pdo->prepare('UPDATE sim_accounts SET reset_at = ? WHERE user_id = ?')->execute(['2026-11-01 09:00:00', $uid]);
 foreach (['2026-11-03' => 990000, '2026-11-20' => 995000, '2026-12-08' => 1001000, '2026-12-11' => 1002969] as $date => $eq) {
-    $pdo->prepare('INSERT OR REPLACE INTO equity_snapshots (user_id, date, equity, cash, market_value, realized, unrealized, positions, partial, created_at) VALUES (?, ?, ?, 0, 0, 0, 0, 0, 0, ?)')->execute([$uid, $date, $eq, $date]);
+    $pdo->prepare('REPLACE INTO equity_snapshots (user_id, date, equity, cash, market_value, realized, unrealized, positions, partial, created_at) VALUES (?, ?, ?, 0, 0, 0, 0, 0, 0, ?)')->execute([$uid, $date, $eq, $date]);
 }
 $e = equity_payload($uid, '1m');
 check('1m：start 取 11/15 當天或之前最後一筆（11/03）', [$e['start'], array_column($e['points'], 'date')], [['date' => '2026-11-03', 'equity' => 990000, 'reason' => 'range'], ['2026-11-20', '2026-12-08', '2026-12-11', '2026-12-14']]);

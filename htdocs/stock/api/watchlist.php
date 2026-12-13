@@ -17,14 +17,21 @@ if ($method === 'POST') {
     switch ($in['action'] ?? '') {
         case 'add':
             $symbol = valid_symbol($in['symbol'] ?? '');
-            $st = $pdo->prepare('SELECT COUNT(*) FROM watchlist WHERE user_id = ?');
-            $st->execute([$uid]);
-            if ((int)$st->fetchColumn() >= WATCHLIST_MAX) {
-                throw new UserError('自選股最多 ' . WATCHLIST_MAX . ' 檔');
-            }
-            $pdo->prepare('INSERT OR IGNORE INTO watchlist (user_id, symbol, sort, added_at)
-                           VALUES (?, ?, (SELECT COALESCE(MAX(sort), -1) + 1 FROM watchlist WHERE user_id = ?), ?)')
-                ->execute([$uid, $symbol, $uid, now_local()]);
+            // MySQL 不允許 INSERT 的 VALUES 子查詢讀同一張表（1093）：上限檢查、取排序、新增放在同一個交易
+            tx(function (PDO $pdo) use ($uid, $symbol) {
+                $st = $pdo->prepare('SELECT COUNT(*) AS n, COALESCE(MAX(sort), -1) + 1 AS next, SUM(symbol = ?) AS has FROM watchlist WHERE user_id = ?');
+                $st->execute([$symbol, $uid]);
+                $r = $st->fetch();
+                if ((int)$r['has'] > 0) {
+                    return;   // 已經在清單裡：不報錯，排序不變
+                }
+                if ((int)$r['n'] >= WATCHLIST_MAX) {
+                    throw new UserError('自選股最多 ' . WATCHLIST_MAX . ' 檔');
+                }
+                $pdo->prepare('INSERT INTO watchlist (user_id, symbol, sort, added_at) VALUES (?, ?, ?, ?)
+                               ON DUPLICATE KEY UPDATE symbol = symbol')
+                    ->execute([$uid, $symbol, (int)$r['next'], now_local()]);
+            });
             break;
         case 'remove':
             $pdo->prepare('DELETE FROM watchlist WHERE user_id = ? AND symbol = ?')->execute([$uid, valid_symbol($in['symbol'] ?? '')]);

@@ -20,7 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!check_csrf($_POST['csrf'] ?? null)) {
         $error = '頁面已過期，請重新送出';
     } else {
-        $st = db()->prepare('SELECT id, username, password_hash FROM users WHERE username = ? COLLATE NOCASE');
+        $st = db()->prepare('SELECT id, username, password_hash FROM users WHERE username = ?');
         $st->execute([$username]);
         $user = $st->fetch();
         if ($user && password_verify($password, $user['password_hash'])) {

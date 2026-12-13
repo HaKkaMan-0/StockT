@@ -26,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         throw new UserError('富果金鑰格式不對（請從富果開發者頁面整串複製）');
                     }
                     db()->prepare('UPDATE users SET fugle_key_enc = ? WHERE id = ?')->execute([encrypt_secret($key), $uid]);
-                    db()->prepare('DELETE FROM app_state WHERE key = ?')->execute(["keyerr:$uid"]);
+                    db()->prepare('DELETE FROM app_state WHERE `key` = ?')->execute(["keyerr:$uid"]);
                     $msg = '已儲存富果金鑰。worker 下一輪起改用真實行情。';
                     break;
                 case 'delete_key':
@@ -86,7 +86,7 @@ $user = $st->fetch();
 $plainKey = decrypt_secret($user['fugle_key_enc']);
 $keyHint = $plainKey === null ? null : '••••' . substr($plainKey, -4);
 $invites = list_invites($uid);
-$st = db()->prepare('SELECT value, updated_at FROM app_state WHERE key = ?');
+$st = db()->prepare('SELECT value, updated_at FROM app_state WHERE `key` = ?');
 $st->execute(["keyerr:$uid"]);
 $keyErr = $st->fetch();
 require_once __DIR__ . '/api/_engine.php';

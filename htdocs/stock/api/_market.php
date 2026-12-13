@@ -272,7 +272,7 @@ function symbol_name(string $symbol): ?string
 
 function state_get(string $key): ?array
 {
-    $st = db()->prepare('SELECT value, updated_at FROM app_state WHERE key = ?');
+    $st = db()->prepare('SELECT value, updated_at FROM app_state WHERE `key` = ?');
     $st->execute([$key]);
     $r = $st->fetch();
     return $r ? ['value' => $r['value'], 'at' => (int)$r['updated_at']] : null;
@@ -280,7 +280,7 @@ function state_get(string $key): ?array
 
 function state_set(string $key, string $value): void
 {
-    db()->prepare('INSERT OR REPLACE INTO app_state (key, value, updated_at) VALUES (?, ?, ?)')
+    db()->prepare('REPLACE INTO app_state (`key`, value, updated_at) VALUES (?, ?, ?)')
         ->execute([$key, $value, now_ts()]);
 }
 
@@ -332,7 +332,7 @@ function daily_owner(int $uid): int
 /** 瀏覽器要了什麼資料。kind = focus / quote / candles */
 function request_data(int $uid, string $kind, string $symbol, string $tf = ''): void
 {
-    db()->prepare('INSERT OR REPLACE INTO worker_requests (user_id, kind, symbol, timeframe, requested_at) VALUES (?, ?, ?, ?, ?)')
+    db()->prepare('REPLACE INTO worker_requests (user_id, kind, symbol, timeframe, requested_at) VALUES (?, ?, ?, ?, ?)')
         ->execute([$uid, $kind, $symbol, $tf, now_ts()]);
 }
 
@@ -436,12 +436,12 @@ function write_quote(int $uid, string $symbol, array $q, string $source): void
         $row['change'] = round((float)$row['price'] - (float)$row['prev_close'], 2);
         $row['change_pct'] = round($row['change'] / (float)$row['prev_close'] * 100, 2);
     }
-    db()->prepare('INSERT OR REPLACE INTO quote_cache (user_id, symbol, price, change, change_pct, open, high, low, prev_close, volume, bids, asks, source, trade_date, fetched_at)
+    db()->prepare('REPLACE INTO quote_cache (user_id, symbol, price, `change`, change_pct, open, high, low, prev_close, volume, bids, asks, source, trade_date, fetched_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         ->execute([$uid, $symbol, $row['price'], $row['change'], $row['change_pct'], $row['open'], $row['high'], $row['low'],
             $row['prev_close'], $row['volume'], $row['bids'], $row['asks'], $source, $row['trade_date'], now_ts()]);
     if (!empty($q['name'])) {
-        db()->prepare("INSERT OR IGNORE INTO symbols (symbol, name, market, updated_at) VALUES (?, ?, 'TSE', ?)")
+        db()->prepare("INSERT INTO symbols (symbol, name, market, updated_at) VALUES (?, ?, 'TSE', ?) ON DUPLICATE KEY UPDATE symbol = symbol")
             ->execute([$symbol, $q['name'], now_local()]);
     }
 }
@@ -508,7 +508,7 @@ function write_candles(int $uid, string $symbol, string $tf, array $bars): void
         return;
     }
     tx(function (PDO $pdo) use ($uid, $symbol, $tf, $bars) {
-        $ins = $pdo->prepare('INSERT OR REPLACE INTO candles (user_id, symbol, timeframe, ts, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $ins = $pdo->prepare('REPLACE INTO candles (user_id, symbol, timeframe, ts, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
         foreach ($bars as $b) {
             $ins->execute([$uid, $symbol, $tf, (int)$b['time'], $b['open'], $b['high'], $b['low'], $b['close'], (int)($b['volume'] ?? 0)]);
         }
@@ -844,11 +844,11 @@ function store_stock_day_all(array $parsed): ?string
         return null;
     }
     tx(function (PDO $pdo) use ($parsed) {
-        $dv = $pdo->prepare('INSERT OR REPLACE INTO daily_value (date, symbol, trade_value, close, change, ex_mark) VALUES (?, ?, ?, ?, ?, ?)');
+        $dv = $pdo->prepare('REPLACE INTO daily_value (date, symbol, trade_value, close, `change`, ex_mark) VALUES (?, ?, ?, ?, ?, ?)');
         $sym = $pdo->prepare("INSERT INTO symbols (symbol, name, market, type, updated_at) VALUES (?, ?, 'TSE', ?, ?)
-                              ON CONFLICT(symbol) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at");
+                              ON DUPLICATE KEY UPDATE name = VALUES(name), updated_at = VALUES(updated_at)");
         $tracked = array_flip($pdo->query("SELECT DISTINCT symbol FROM candles WHERE user_id = 0 AND timeframe = 'D'")->fetchAll(PDO::FETCH_COLUMN));
-        $c = $pdo->prepare("INSERT OR REPLACE INTO candles (user_id, symbol, timeframe, ts, open, high, low, close, volume) VALUES (0, ?, 'D', ?, ?, ?, ?, ?, ?)");
+        $c = $pdo->prepare("REPLACE INTO candles (user_id, symbol, timeframe, ts, open, high, low, close, volume) VALUES (0, ?, 'D', ?, ?, ?, ?, ?, ?)");
         foreach ($parsed as $r) {
             $dv->execute([$r['date'], $r['symbol'], $r['trade_value'], $r['close'], $r['change'], $r['ex_mark'] ?? 0]);
             $sym->execute([$r['symbol'], $r['name'], str_starts_with($r['symbol'], '00') ? 'ETF' : 'EQUITY', now_local()]);
@@ -970,10 +970,11 @@ function mock_closes(string $sym, string $upto): array
 function mock_real_closes(string $sym): array
 {
     try {
-        $st = db()->prepare('SELECT date, close, change FROM daily_value WHERE symbol = ? AND close IS NOT NULL ORDER BY date');
+        $st = db()->prepare('SELECT date, close, `change` FROM daily_value WHERE symbol = ? AND close IS NOT NULL ORDER BY date');
         $st->execute([$sym]);
         $rows = $st->fetchAll();
-    } catch (Throwable $e) {
+    } catch (PDOException $e) {
+        error_log('[stock] mock_real_closes：' . $e->getMessage());   // 不要默默吞掉：模擬價會不再對齊真實收盤
         return [];
     }
     $out = [];

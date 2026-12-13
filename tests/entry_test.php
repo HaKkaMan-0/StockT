@@ -24,7 +24,7 @@ check('Change +15 → 15', $p[0]['change'], 15.0);
 check('Change -1.5 → -1.5', $p[1]['change'], -1.5);
 check('Change X0（除權息）→ 0', $p[2]['change'], 0.0);
 
-$dv = $pdo->prepare('INSERT INTO daily_value (date, symbol, trade_value, close, change) VALUES (?, ?, ?, ?, ?)');
+$dv = $pdo->prepare('INSERT INTO daily_value (date, symbol, trade_value, close, `change`) VALUES (?, ?, ?, ?, ?)');
 $sym = $pdo->prepare("INSERT INTO symbols (symbol, name, market, type, industry_code, updated_at) VALUES (?, ?, 'TSE', ?, ?, 'x')");
 foreach ([['2330', '台積電', '24'], ['2454', '聯發科', '24'], ['2603', '長榮', '15'], ['2609', '陽明', '15'], ['0050', '元大台灣50', '00'], ['1101', '台泥', '01']] as $s) {
     $sym->execute([$s[0], $s[1], str_starts_with($s[0], '00') ? 'ETF' : 'EQUITY', $s[2]]);

@@ -1,6 +1,15 @@
 <?php
 // 由 seed.php 自動複製成 config.php 並填好 app_key。config.php 已列在 .gitignore，不會進 Git。
 return [
+    // ── 資料庫（MySQL / MariaDB）：你的 MySQL 帳密跟 XAMPP 預設不同時，只要改這幾行 ──
+    'db_host' => '127.0.0.1',   // 一般不用改
+    'db_port' => 3306,          // XAMPP 的 MySQL 改過埠號才要改
+    'db_name' => 'stockt',      // 資料庫名稱（seed.php 會自動建立）
+    'db_user' => 'root',        // XAMPP 預設 root
+    'db_pass' => '',            // XAMPP 預設沒有密碼；有設密碼就填在引號裡
+    // ── 以下不要改 ──
+    'build_id' => '',           // 不要改：用來確認資料庫是這份網站附的版本（完整安裝版留空，不檢查）
+
     // 加密每個人富果金鑰用的金鑰（base64 的 32 bytes）。弄丟了，大家要重新輸入富果金鑰。
     'app_key' => '',
 
@@ -10,7 +19,6 @@ return [
     // 日 K 來源：auto（有富果金鑰的人用證交所盤後資料，模擬行情用模擬日 K）/ twse / mock
     'daily_source' => 'auto',
 
-    'db_path' => __DIR__ . '/app.sqlite',
     'timezone' => 'Asia/Taipei',
     'initial_cash' => 1000000,
 

@@ -35,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 case 'closed_today':
                     require_once __DIR__ . '/api/_engine.php';
                     if (($_POST['undo'] ?? '') === '1') {
-                        db()->prepare("DELETE FROM app_state WHERE key = 'closed_today'")->execute();
+                        db()->prepare("DELETE FROM app_state WHERE `key` = 'closed_today'")->execute();
                         market_holidays_reload();
                         $msg = '已取消「今天休市」。';
                     } else {

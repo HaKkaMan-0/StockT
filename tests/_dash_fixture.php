@@ -28,7 +28,7 @@ const D1 = '2026-12-10';
 const D2 = '2026-12-11';
 
 $sym = $pdo->prepare("INSERT INTO symbols (symbol, name, market, industry_code, type, updated_at) VALUES (?, ?, 'TSE', ?, 'EQUITY', '2026-12-11 15:00:00')");
-$dv = $pdo->prepare('INSERT INTO daily_value (date, symbol, trade_value, close, change, ex_mark) VALUES (?, ?, ?, ?, ?, ?)');
+$dv = $pdo->prepare('INSERT INTO daily_value (date, symbol, trade_value, close, `change`, ex_mark) VALUES (?, ?, ?, ?, ?, ?)');
 foreach (DASH_STOCKS as $code => $n) {
     for ($i = 1; $i <= $n; $i++) {
         $s = (string)((int)$code * 100 + $i);
@@ -54,7 +54,7 @@ function dash_user(string $name, array $codes): int
 /** 寫一筆今天的報價（盤中）；$ageSec = 多久以前抓的 */
 function dash_quote(int $uid, string $symbol, float $price, float $prev, int $ageSec = 5, ?string $tradeDate = null): void
 {
-    db()->prepare('INSERT OR REPLACE INTO quote_cache (user_id, symbol, price, change, change_pct, open, high, low, prev_close, volume, bids, asks, source, trade_date, fetched_at)
+    db()->prepare('REPLACE INTO quote_cache (user_id, symbol, price, `change`, change_pct, open, high, low, prev_close, volume, bids, asks, source, trade_date, fetched_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 100, \'[]\', \'[]\', \'fugle\', ?, ?)')
         ->execute([$uid, $symbol, $price, $price - $prev, round(($price - $prev) / $prev * 100, 2), $prev, $price, $prev, $prev,
             $tradeDate ?? local_dt()->format('Y-m-d'), now_ts() - $ageSec]);

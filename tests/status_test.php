@@ -58,7 +58,7 @@ check('隔天不受影響', market_session(), 'open');
 mark_closed_today('admin');
 market_holidays_reload();
 check('管理員按「今天休市」', holiday_info(local_dt())['reason'], 'admin');
-db()->exec("DELETE FROM app_state WHERE key = 'closed_today'");
+db()->exec("DELETE FROM app_state WHERE `key` = 'closed_today'");
 market_holidays_reload();
 $uid2 = dash_user('normal', ['24']);
 foreach (['2404', '2405', '2406'] as $s) dash_quote($uid2, $s, 100, 99, 1);
@@ -69,7 +69,7 @@ check('有今天的報價不會誤判', market_session(), 'open');
 mark_closed_today('no_twse_data');
 market_holidays_reload();
 check('16:00 後證交所仍是舊資料 → no_twse_data', holiday_info(local_dt())['reason'], 'no_twse_data');
-db()->exec("DELETE FROM app_state WHERE key = 'closed_today'");
+db()->exec("DELETE FROM app_state WHERE `key` = 'closed_today'");
 market_holidays_reload();
 
 echo "收盤補抓（2.1.5）：13:31～14:30、每檔只抓一次\n";

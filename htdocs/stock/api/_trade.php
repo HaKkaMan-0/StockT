@@ -205,8 +205,8 @@ function immediate_price(array $o, array $q): ?float
 
 // ---------------------------------------------------------------- 成交
 
-/** 整筆成交。呼叫端要在 tx() 裡面。 */
-function fill_order(array $o, float $price): void
+/** 整筆成交。呼叫端要在 tx() 裡面。這張單已經不是未成交（別的請求先成交或撤單了）就什麼都不做，回傳 false。 */
+function fill_order(array $o, float $price): bool
 {
     $pdo = db();
     $uid = (int)$o['user_id'];
@@ -216,6 +216,13 @@ function fill_order(array $o, float $price): void
     $fee = calc_fee($amount, is_odd((int)$o['qty_shares']));
     $tax = $o['side'] === 'S' ? calc_tax($amount, $sym) : 0;
     $now = now_local();
+
+    // 先改委託狀態：只有還是 PENDING／PARTIAL 的才能成交，避免同一張單成交兩次
+    $up = $pdo->prepare("UPDATE orders SET status = 'FILLED', filled_shares = qty_shares, updated_at = ? WHERE id = ? AND status IN ('PENDING','PARTIAL')");
+    $up->execute([$now, $o['id']]);
+    if ($up->rowCount() === 0) {
+        return false;
+    }
 
     $st = $pdo->prepare('SELECT qty_shares, avg_cost FROM positions WHERE user_id = ? AND symbol = ?');
     $st->execute([$uid, $sym]);
@@ -242,7 +249,7 @@ function fill_order(array $o, float $price): void
     }
     $pdo->prepare('INSERT INTO fills (order_id, user_id, symbol, side, price, qty_shares, fee, tax, filled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
         ->execute([$o['id'], $uid, $sym, $o['side'], $price, $qty, $fee, $tax, $now]);
-    $pdo->prepare("UPDATE orders SET status = 'FILLED', filled_shares = qty_shares, updated_at = ? WHERE id = ?")->execute([$now, $o['id']]);
+    return true;
 }
 
 /**
@@ -284,15 +291,13 @@ function match_user_symbol(int $uid, string $symbol, array $quote, ?float $trade
                     continue;
                 }
                 $pdo->prepare('UPDATE orders SET updated_at = ? WHERE id = ?')->execute([now_local(), $o['id']]);
-                if ($buy ? $open <= $limit : $open >= $limit) {
-                    fill_order($o, (float)$open);
+                if (($buy ? $open <= $limit : $open >= $limit) && fill_order($o, (float)$open)) {
                     $n++;
                 }
                 continue;
             }
             // 之後：成交價穿過限價，以限價成交
-            if ($buy ? $trade <= $limit : $trade >= $limit) {
-                fill_order($o, $limit);
+            if (($buy ? $trade <= $limit : $trade >= $limit) && fill_order($o, $limit)) {
                 $n++;
             }
         }
@@ -327,9 +332,12 @@ function expire_orders(): int
     $cutoff = ((int)$d->format('Hi') >= 1330 && !config('force_market_open'))
         ? $d->format('Y-m-d H:i:s')
         : $d->setTime(8, 30)->format('Y-m-d H:i:s');
-    $st = db()->prepare("UPDATE orders SET status = 'EXPIRED', updated_at = ? WHERE status IN ('PENDING','PARTIAL') AND created_at < ?");
-    $st->execute([now_local(), $cutoff]);
-    return $st->rowCount();
+    // 改 orders 的寫入一律在 tx() 內（和下單、撮合、撤單互斥）
+    return tx(function (PDO $pdo) use ($cutoff) {
+        $st = $pdo->prepare("UPDATE orders SET status = 'EXPIRED', updated_at = ? WHERE status IN ('PENDING','PARTIAL') AND created_at < ?");
+        $st->execute([now_local(), $cutoff]);
+        return $st->rowCount();
+    });
 }
 
 // ---------------------------------------------------------------- 帳戶

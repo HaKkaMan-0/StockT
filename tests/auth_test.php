@@ -25,7 +25,7 @@ check('記錄邀請人', (int)$pdo->query("SELECT invited_by FROM users WHERE id
 check('模擬帳戶 100 萬', (int)$pdo->query("SELECT cash FROM sim_accounts WHERE user_id = $uid")->fetchColumn(), 1000000);
 check('預設自選股 4 檔', (int)$pdo->query("SELECT COUNT(*) FROM watchlist WHERE user_id = $uid")->fetchColumn(), 4);
 check('密碼雜湊可驗證', password_verify('abcd1234', $pdo->query("SELECT password_hash FROM users WHERE id = $uid")->fetchColumn()), true);
-check('預設追蹤板塊（和 seed 一致）', $pdo->query("SELECT GROUP_CONCAT(industry_code) FROM (SELECT industry_code FROM user_sectors WHERE user_id = $uid ORDER BY sort)")->fetchColumn(), implode(',', DEFAULT_SECTORS));
+check('預設追蹤板塊（和 seed 一致）', $pdo->query("SELECT GROUP_CONCAT(industry_code ORDER BY sort) FROM user_sectors WHERE user_id = $uid")->fetchColumn(), implode(',', DEFAULT_SECTORS));
 $inv3 = create_invite(1);
 throws('帳號不分大小寫（Friend_1 = friend_1）', fn() => register_user($inv3['code'], 'Friend_1', 'abcd1234'), '已經有人用');
 throws('邀請碼不能用兩次', fn() => register_user($inv['code'], 'friend_2', 'abcd1234'), '已使用');

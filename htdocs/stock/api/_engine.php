@@ -658,7 +658,7 @@ function daily_tickers(array $feeds): void
         try {
             $list = fugle_tickers($feed->uid, $feed->key, $code);
             $st = db()->prepare("INSERT INTO symbols (symbol, name, market, industry_code, type, updated_at) VALUES (?, ?, 'TSE', ?, ?, ?)
-                                 ON CONFLICT(symbol) DO UPDATE SET name = excluded.name, industry_code = excluded.industry_code, updated_at = excluded.updated_at");
+                                 ON DUPLICATE KEY UPDATE name = VALUES(name), industry_code = VALUES(industry_code), updated_at = VALUES(updated_at)");
             foreach ($list as $t) {
                 $st->execute([$t['symbol'], $t['name'], $code, str_starts_with($t['symbol'], '00') ? 'ETF' : 'EQUITY', now_local()]);
             }
@@ -699,15 +699,19 @@ function engine_inline_tick(int $uid): void
         return;
     }
     // 同一個人同時有好幾個請求：只讓一個跑
-    $go = tx(function (PDO $pdo) use ($uid) {
-        $s = state_get("inline:$uid");
-        if ($s !== null && $s['at'] > now_ts() - INLINE_EVERY) {
-            return false;
-        }
-        state_set("inline:$uid", '1');
-        state_set('worker_heartbeat', 'inline');
-        return true;
-    });
+    try {
+        $go = tx(function (PDO $pdo) use ($uid) {
+            $s = state_get("inline:$uid");
+            if ($s !== null && $s['at'] > now_ts() - INLINE_EVERY) {
+                return false;
+            }
+            state_set("inline:$uid", '1');
+            state_set('worker_heartbeat', 'inline');
+            return true;
+        });
+    } catch (DbBusy $e) {
+        return;   // 別的請求正在寫：這次不跑，下次請求再跑（不讓整個 API 回 503）
+    }
     if (!$go) {
         return;
     }
@@ -715,7 +719,6 @@ function engine_inline_tick(int $uid): void
         $st = db()->prepare('SELECT fugle_key_enc FROM users WHERE id = ?');
         $st->execute([$uid]);
         $enc = $st->fetchColumn() ?: null;
-        // 一定要關掉：沒讀完的查詢會讓這個連線一直停在舊的讀取快照，之後的寫入遇到別人剛寫過就直接 database is locked（WAL）
         $st->closeCursor();
         unset($st);
         $key = decrypt_secret($enc);
@@ -849,7 +852,7 @@ function daily_equity_snapshots(bool $inline = false, ?int $uid = null): void
     logmsg("資產快照：{$n} 人");
 }
 
-/** 一個人一天的資產快照（INSERT OR REPLACE） */
+/** 一個人一天的資產快照（REPLACE INTO：同一天重寫） */
 function write_equity_snapshot(int $uid, string $date): void
 {
     $a = account_row($uid);
@@ -886,7 +889,7 @@ function write_equity_snapshot(int $uid, string $date): void
         $mv += $value;
         $unreal += $net - (int)round((float)$p['avg_cost'] * $shares);
     }
-    db()->prepare('INSERT OR REPLACE INTO equity_snapshots (user_id, date, equity, cash, market_value, realized, unrealized, positions, partial, created_at)
+    db()->prepare('REPLACE INTO equity_snapshots (user_id, date, equity, cash, market_value, realized, unrealized, positions, partial, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         ->execute([$uid, $date, $cash + $mv, $cash, $mv, $realized, $unreal, $count, $partial, now_local()]);
 }

@@ -97,7 +97,7 @@ function request_history(int $uid, string $symbol, string $base, int $beforeTs):
 {
     db()->prepare("INSERT INTO history_requests (user_id, symbol, timeframe, before_ts, requested_at, status)
                    VALUES (?, ?, ?, ?, ?, 'pending')
-                   ON CONFLICT(user_id, symbol, timeframe, before_ts) DO UPDATE SET requested_at = excluded.requested_at")
+                   ON DUPLICATE KEY UPDATE requested_at = VALUES(requested_at)")
         ->execute([$uid, $symbol, $base, $beforeTs, now_ts()]);
 }
 

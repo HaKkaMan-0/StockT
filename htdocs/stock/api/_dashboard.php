@@ -217,7 +217,7 @@ function daily_rows(string $date, array $symbols): array
     }
     $out = [];
     foreach (array_chunk(array_values($symbols), 400) as $chunk) {
-        $st = db()->prepare('SELECT symbol, close, change, trade_value, ex_mark FROM daily_value WHERE date = ? AND symbol IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')');
+        $st = db()->prepare('SELECT symbol, close, `change`, trade_value, ex_mark FROM daily_value WHERE date = ? AND symbol IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')');
         $st->execute(array_merge([$date], $chunk));
         foreach ($st->fetchAll() as $r) {
             $out[$r['symbol']] = $r;
@@ -755,16 +755,16 @@ function symbol_search($rawQ): array
         throw new UserError('請輸入 1～20 個字');
     }
     // 等級在 SQL 裡算好再排序取前 6 筆（不能先 LIMIT 再排：符合的列很多時「代號開頭」會被截掉）
-    $esc = strtr($q, ['\\' => '\\\\', '%' => '\%', '_' => '\_']);
+    $esc = strtr($q, ['!' => '!!', '%' => '!%', '_' => '!_']);
     $up = strtoupper($q);
-    $upEsc = strtr($up, ['\\' => '\\\\', '%' => '\%', '_' => '\_']);
+    $upEsc = strtr($up, ['!' => '!!', '%' => '!%', '_' => '!_']);
     $st = db()->prepare("SELECT symbol, name, market, type,
                            CASE WHEN symbol = ? THEN 0
-                                WHEN symbol LIKE ? ESCAPE '\\' THEN 1
-                                WHEN name LIKE ? ESCAPE '\\' THEN 2
+                                WHEN symbol LIKE ? ESCAPE '!' THEN 1
+                                WHEN name LIKE ? ESCAPE '!' THEN 2
                                 ELSE 3 END AS rk
                          FROM symbols
-                         WHERE symbol LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\'
+                         WHERE symbol LIKE ? ESCAPE '!' OR name LIKE ? ESCAPE '!'
                          ORDER BY rk, symbol LIMIT " . SYMBOL_SEARCH_LIMIT);
     // 代號只比開頭（代號「包含」不算符合，tech 1.9 只有四級）
     $st->execute([$up, $upEsc . '%', $esc . '%', $upEsc . '%', '%' . $esc . '%']);

@@ -41,7 +41,7 @@ check('SQL 字元不進 SQL：只是找不到', $r['items'], []);
 
 echo "eod_count 快取（app_state sector_counts）\n";
 check('寫了快取', json_decode(state_get('sector_counts')['value'], true)['eod_date'], D2);
-db()->prepare("UPDATE app_state SET value = json_set(value, '$.counts.\"24\"', 999) WHERE key = 'sector_counts'")->execute();
+db()->prepare("UPDATE app_state SET value = json_set(value, '$.counts.\"24\"', 999) WHERE `key` = 'sector_counts'")->execute();
 [$r] = dash_call(fn() => sector_search($uid, '24'));
 check('日期與 symbols 沒變 → 用快取', $r['items'][0]['eod_count'], 999);
 db()->exec("UPDATE symbols SET updated_at = '2026-12-14 09:00:00' WHERE symbol = '2401'");

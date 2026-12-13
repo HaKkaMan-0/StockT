@@ -25,6 +25,12 @@ function config(?string $key = null)
         }
         $config = require $file;
         $config += [
+            'db_host' => '127.0.0.1',        // MySQL / MariaDB（XAMPP 預設）
+            'db_port' => 3306,
+            'db_name' => 'stockt',
+            'db_user' => 'root',
+            'db_pass' => '',
+            'build_id' => '',                // 免安裝版的打包標記（留空＝不檢查）
             'app_key' => '',                 // 加密每人富果金鑰用（base64 的 32 bytes）
             'allow_mock' => true,            // 沒填富果金鑰的人用模擬行情
             'daily_source' => 'auto',        // auto / twse / mock
@@ -47,129 +53,351 @@ function config(?string $key = null)
 /** 環境沒設定好：給看得懂的說明（API 回 JSON，網頁回一頁說明），不丟 PHP 錯誤堆疊 */
 function setup_error(string $title, string $detail): never
 {
-    http_response_code(500);
-    if (str_contains($_SERVER['SCRIPT_NAME'] ?? '', '/api/') || PHP_SAPI === 'cli') {
-        if (PHP_SAPI === 'cli') {
-            fwrite(STDERR, "{$title}：{$detail}\n");
-            exit(1);
-        }
+    setup_page($title, ['<p>' . h($detail) . '</p>'], $detail);
+}
+
+/**
+ * 說明頁：$blocks 是已經跳脫好的 HTML 段落；$apiText 是 API（JSON）與命令列用的純文字。
+ * 不顯示密碼，也不顯示 SQL 錯誤訊息。
+ */
+function setup_page(string $title, array $blocks, string $apiText, int $status = 500): never
+{
+    http_response_code($status);
+    if (PHP_SAPI === 'cli') {
+        fwrite(STDERR, "{$title}：{$apiText}\n");
+        exit(1);
+    }
+    if (str_contains($_SERVER['SCRIPT_NAME'] ?? '', '/api/')) {
         header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => false, 'error' => "{$title}：{$detail}"], JSON_UNESCAPED_UNICODE);
+        header('Cache-Control: no-store');
+        echo json_encode(['ok' => false, 'error' => "{$title}：{$apiText}"], JSON_UNESCAPED_UNICODE);
         exit;
     }
     header('Content-Type: text/html; charset=utf-8');
-    echo '<!DOCTYPE html><html lang="zh-Hant"><meta charset="utf-8"><title>' . htmlspecialchars($title) . '</title>'
-        . '<body style="font:16px/1.7 system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 16px">'
-        . '<h1 style="font-size:22px">' . htmlspecialchars($title) . '</h1><p>' . htmlspecialchars($detail) . '</p></body></html>';
+    header('Cache-Control: no-store');
+    echo '<!DOCTYPE html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . h($title) . '</title>'
+        . '<body style="font:16px/1.7 system-ui,sans-serif;max-width:680px;margin:48px auto;padding:0 16px;color:#1d2433">'
+        . '<h1 style="font-size:22px">' . h($title) . '</h1>' . implode('', $blocks) . '</body></html>';
     exit;
+}
+
+// ---------------------------------------------------------------- 資料庫（MySQL / MariaDB）
+
+/** 拿不到資料庫寫入鎖（別的請求還在寫）。不繼承 UserError：背景流程的 catch (UserError) 不能把它當成「這筆做不了」。 */
+class DbBusy extends RuntimeException
+{
+}
+
+/** 連線（$withDb = false：不指定資料庫，給建立資料庫用）。失敗丟 PDOException。 */
+function db_connect(bool $withDb = true): PDO
+{
+    $dsn = sprintf('mysql:host=%s;port=%d;charset=utf8mb4', config('db_host'), (int)config('db_port'));
+    if ($withDb) {
+        $dsn .= ';dbname=' . config('db_name');
+    }
+    $pdo = new PDO($dsn, (string)config('db_user'), (string)config('db_pass'), [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,   // LIMIT ? 才能綁數字；取回的數字是 int／float
+        PDO::ATTR_STRINGIFY_FETCHES => false,
+        PDO::ATTR_TIMEOUT => 3,                // 連線逾時（秒）
+    ]);
+    $pdo->exec("SET time_zone = '+08:00'");   // 目前沒用到 NOW()，保險
+    // 固定 sql_mode，不受各台 MySQL 全域設定影響（XAMPP 的 MariaDB 預設比 MySQL 8 寬鬆）
+    $pdo->exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
+    return $pdo;
 }
 
 function db(): PDO
 {
-    static $pdo = null;
-    if ($pdo === null) {
-        if (!extension_loaded('pdo_sqlite')) {
-            setup_error('PHP 沒有開啟 SQLite', '請用記事本打開 XAMPP 的 php\\php.ini，找到 ;extension=pdo_sqlite 這一行，刪掉開頭的分號後存檔，再到 XAMPP Control Panel 把 Apache 按 Stop、Start 重新啟動。');
+    if (!isset($GLOBALS['STOCKT_PDO'])) {
+        if (!extension_loaded('pdo_mysql')) {
+            db_error_page('E1');
         }
-        $pdo = new PDO('sqlite:' . config('db_path'), null, null, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_TIMEOUT => 5,
-        ]);
-        $pdo->exec('PRAGMA busy_timeout = 5000;');
-        // WAL：讀寫可以同時進行（看盤頁同時有好幾個請求，網頁順便跑行情時也要寫）。設定會存在資料庫檔，只有第一次真的切換
-        if (strtolower((string)$pdo->query('PRAGMA journal_mode')->fetchColumn()) !== 'wal') {
-            $pdo->exec('PRAGMA journal_mode = WAL;');
+        try {
+            $pdo = db_connect();
+        } catch (PDOException $e) {
+            db_setup_error($e);
         }
-        $pdo->exec('PRAGMA foreign_keys = ON;');
+        $GLOBALS['STOCKT_PDO'] = $pdo;
+        if (PHP_SAPI !== 'cli') {
+            db_check_ready($pdo);   // 每個網頁請求只檢查一次；命令列（seed.php、worker）不擋
+        }
     }
-    return $pdo;
+    return $GLOBALS['STOCKT_PDO'];
 }
 
-/**
- * 舊資料庫補欄位（schema.sql 用 CREATE TABLE IF NOT EXISTS，不會改既有的表）。seed.php 與 worker.php 啟動時都會跑。
- * 回傳補上的欄位清單。
- */
-function migrate_schema(PDO $pdo): array
+/** 長時間執行的 worker 遇到「MySQL server has gone away」時重連 */
+function db_reconnect(): PDO
 {
-    $add = [
-        ['orders', 'reserved', 'INTEGER NOT NULL DEFAULT 0'],   // 審查 M1
-        ['quote_cache', 'trade_date', 'TEXT'],                  // 審查 S6：報價是哪一天的
-        ['daily_value', 'change', 'REAL'],                     // 首頁跑馬燈：漲跌價差
-        ['users', 'is_admin', 'INTEGER NOT NULL DEFAULT 0'],   // 管理員（老師）
-        ['invite_codes', 'disabled_at', 'TEXT'],               // 管理員停用邀請碼
-        ['daily_value', 'ex_mark', 'INTEGER NOT NULL DEFAULT 0'], // 除權息（儀表板熱力圖）
-    ];
-    $done = [];
-    // 後來新增的表：舊資料庫直接建（和 schema.sql 同一段）
-    $pdo->exec(<<<'SQL'
--- 往前載入更久遠的 K 線：前端要更早的資料而資料庫不夠時記一筆，worker 依額度分段去抓
-CREATE TABLE IF NOT EXISTS history_requests (
-  user_id INTEGER NOT NULL,
-  symbol TEXT NOT NULL,
-  timeframe TEXT NOT NULL,                         -- 實際存的刻度：1 / 5 / 15 / 60 / D
-  before_ts INTEGER NOT NULL,                      -- 要這個時間（unix 秒）以前的資料
-  requested_at INTEGER NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'done')),
-  PRIMARY KEY (user_id, symbol, timeframe, before_ts)
-);
+    unset($GLOBALS['STOCKT_PDO']);
+    return db();
+}
 
--- 儀表板 d-equity：每個交易日收盤後（14:35 後）每人一筆資產快照
-CREATE TABLE IF NOT EXISTS equity_snapshots (
-  user_id INTEGER NOT NULL REFERENCES users(id),
-  date TEXT NOT NULL,                              -- 交易日 YYYY-MM-DD（台北）
-  equity INTEGER NOT NULL,                         -- cash + market_value（同 account_summary）
-  cash INTEGER NOT NULL,
-  market_value INTEGER NOT NULL,
-  realized INTEGER NOT NULL,
-  unrealized INTEGER NOT NULL,
-  positions INTEGER NOT NULL,                      -- 持股檔數
-  partial INTEGER NOT NULL DEFAULT 0,              -- 有幾檔不是用當天收盤價
-  created_at TEXT NOT NULL,
-  PRIMARY KEY (user_id, date)
-);
-
--- 繪圖：每位使用者 × 每檔股票，用時間與價格定位，不分刻度
-CREATE TABLE IF NOT EXISTS drawings (
-  id INTEGER PRIMARY KEY,
-  user_id INTEGER NOT NULL,
-  symbol TEXT NOT NULL,
-  name TEXT NOT NULL,                              -- segment / horizontalStraightLine / stRect / fibonacciLine / stDateRange
-  points TEXT NOT NULL,                            -- JSON [{timestamp(毫秒), value}]
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_drawings_user_symbol ON drawings(user_id, symbol);
-SQL);
-    foreach ($add as [$table, $col, $def]) {
-        $exists = $pdo->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='$table'")->fetchColumn();
-        if (!$exists) {
-            continue; // 新資料庫：等 schema.sql 建表
-        }
-        $cols = array_column($pdo->query("PRAGMA table_info($table)")->fetchAll(PDO::FETCH_ASSOC), 'name');
-        if (!in_array($col, $cols, true)) {
-            $pdo->exec("ALTER TABLE $table ADD COLUMN $col $def");
-            $done[] = "$table.$col";
-        }
+/** MySQL 的錯誤代碼（1045、2002…）；拿不到時回 0 */
+function db_error_code(Throwable $e): int
+{
+    if ($e instanceof PDOException && isset($e->errorInfo[1]) && is_int($e->errorInfo[1])) {
+        return $e->errorInfo[1];
     }
-    return $done;
+    if (preg_match('/\[(\d{4})\]/', $e->getMessage(), $m)) {   // 連線失敗時 errorInfo 是空的，代碼在訊息裡
+        return (int)$m[1];
+    }
+    return (int)$e->getCode();
+}
+
+/** 連線失敗：依錯誤代碼顯示說明（§7） */
+function db_setup_error(PDOException $e): never
+{
+    $code = db_error_code($e);
+    if (in_array($code, [2002, 2003, 2005, 2006], true)) {
+        db_error_page('E2');
+    }
+    if (in_array($code, [1044, 1045, 1698], true)) {
+        db_error_page('E3');
+    }
+    if ($code === 1049) {
+        db_error_page('E4', ['dbMissing' => true]);
+    }
+    error_log('[stock] 資料庫連線錯誤 ' . $code);
+    db_error_page('E5', ['code' => $code]);
+}
+
+/** schema 已建立（有 users 表） */
+function schema_ready(PDO $pdo): bool
+{
+    return (bool)$pdo->query("SHOW TABLES LIKE 'users'")->fetchColumn();
+}
+
+/** 連上之後：有沒有表、打包標記對不對（config 有 build_id 時才檢查） */
+function db_check_ready(PDO $pdo): void
+{
+    try {
+        $tables = $pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+        if (!$tables) {
+            db_error_page('E4', ['empty' => true]);
+        }
+        $build = (string)config('build_id');
+        if ($build !== '') {
+            $st = $pdo->prepare('SELECT value FROM app_state WHERE `key` = ?');
+            $st->execute(['stockt_build']);
+            if ($st->fetchColumn() !== $build) {
+                db_error_page('E6');
+            }
+        } elseif (!in_array('users', $tables, true)) {
+            db_error_page('E4');
+        }
+    } catch (PDOException $e) {
+        if (db_error_code($e) === 1146) {   // 表不存在（匯入不完整）
+            db_error_page((string)config('build_id') !== '' ? 'E6' : 'E4');
+        }
+        error_log('[stock] 資料庫檢查錯誤 ' . db_error_code($e));
+        db_error_page('E5', ['code' => db_error_code($e)]);
+    }
+}
+
+/** 一鍵建立資料庫可不可以用：免安裝版（有 build_id 和 data/stockt.sql）、從本機開的網頁 */
+function db_setup_allowed(): bool
+{
+    return (string)config('build_id') !== ''
+        && is_file(STOCK_DATA_DIR . '/stockt.sql')
+        && in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
+        && preg_match('/^[A-Za-z0-9_]{1,64}$/', (string)config('db_name'));
+}
+
+/** 資料庫不存在或沒有任何表（只有這時才可以一鍵建立：不會寫進別組的資料庫） */
+function db_is_empty_or_missing(PDO $server): bool
+{
+    $st = $server->prepare('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?');
+    $st->execute([config('db_name')]);
+    return (int)$st->fetchColumn() === 0;
+}
+
+/** 按下「建立資料庫」：用 data/stockt.sql 建立 config 的 db_name。成功回 null，失敗回錯誤代碼。 */
+function db_run_setup(): ?int
+{
+    @set_time_limit(120);
+    $name = (string)config('db_name');
+    $lock = substr('stockt_setup_' . $name, 0, 64);
+    try {
+        $server = db_connect(false);
+        $st = $server->prepare('SELECT GET_LOCK(?, 0)');
+        $st->execute([$lock]);
+        if ((int)$st->fetchColumn() !== 1) {
+            return 0;   // 另一個請求正在建立
+        }
+        try {
+            if (!db_is_empty_or_missing($server)) {
+                return 1050;
+            }
+            $server->exec("CREATE DATABASE IF NOT EXISTS `$name` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+            $pdo = db_connect(true);
+            run_sql_file($pdo, STOCK_DATA_DIR . '/stockt.sql', true);
+            return null;
+        } finally {
+            $server->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
+        }
+    } catch (Throwable $e) {
+        error_log('[stock] 建立資料庫失敗 ' . db_error_code($e));
+        return db_error_code($e) ?: -1;
+    }
 }
 
 /**
- * 在 SQLite 寫入交易中執行 $fn。用 BEGIN IMMEDIATE 先拿寫入鎖，
- * 避免輪詢撮合與下單同時改同一筆資料。
+ * 逐句執行 .sql 檔（schema.sql、stockt.sql）。依「行尾分號」切句，略過只有註解的段落。
+ * PDO 一次 exec 多句時第二句以後的錯誤可能不報，所以一句一句跑。
+ * $skipDbHeader：略過 CREATE DATABASE、USE 開頭的句子（用 config 的資料庫名稱）。
+ */
+function run_sql_file(PDO $pdo, string $path, bool $skipDbHeader = false): int
+{
+    $fh = fopen($path, 'rb');
+    if (!$fh) {
+        throw new RuntimeException("讀不到 $path");
+    }
+    $buf = '';
+    $n = 0;
+    $run = function (string $sql) use ($pdo, $skipDbHeader, &$n): void {
+        $body = trim(preg_replace('/^\s*--.*$/m', '', $sql));
+        if ($body === '') {
+            return;
+        }
+        if ($skipDbHeader && preg_match('/^(CREATE\s+DATABASE|USE)\b/i', $body)) {
+            return;
+        }
+        $pdo->exec($sql);
+        $n++;
+    };
+    while (($line = fgets($fh)) !== false) {
+        if ($n === 0 && $buf === '') {
+            $line = preg_replace('/^\xEF\xBB\xBF/', '', $line);
+        }
+        $buf .= $line;
+        if (str_ends_with(rtrim($line), ';')) {
+            $run($buf);
+            $buf = '';
+        }
+    }
+    fclose($fh);
+    if (trim(preg_replace('/^\s*--.*$/m', '', $buf)) !== '') {
+        throw new RuntimeException(basename($path) . ' 的結尾不完整（最後一句沒有分號）');
+    }
+    return $n;
+}
+
+/** 說明頁裡的連結與路徑 */
+function db_help_vars(): array
+{
+    $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
+    $host = (string)($_SERVER['HTTP_HOST'] ?? 'localhost');
+    $dir = realpath(STOCK_DATA_DIR) ?: STOCK_DATA_DIR;
+    return [
+        'config' => $dir . DIRECTORY_SEPARATOR . 'config.php',
+        'sql' => $dir . DIRECTORY_SEPARATOR . 'stockt.sql',
+        'pma' => ($https ? 'https' : 'http') . '://' . $host . '/phpmyadmin/',
+        'db' => (string)config('db_name'),
+    ];
+}
+
+/** §7 的說明畫面 E1–E6 */
+function db_error_page(string $which, array $o = []): never
+{
+    $v = db_help_vars();
+    $p = fn(string $html) => '<p>' . $html . '</p>';
+    $code = fn(string $s) => '<code style="background:#eef1f6;padding:1px 4px;border-radius:3px">' . h($s) . '</code>';
+    $importSteps = function () use ($v, $code): string {
+        return '<ol>'
+            . '<li>開 phpMyAdmin：<a href="' . h($v['pma']) . '">' . h($v['pma']) . '</a></li>'
+            . '<li>點上方的「匯入」。</li>'
+            . '<li>按「選擇檔案」（有的瀏覽器顯示「瀏覽…」），選 ' . $code($v['sql']) . '。</li>'
+            . '<li>捲到最下面按「匯入」，出現綠色的成功訊息後，回到這一頁重新整理。</li>'
+            . '</ol><p>（會建立名稱為「' . h($v['db']) . '」的資料庫。）</p>';
+    };
+    switch ($which) {
+        case 'E1':
+            setup_page('PHP 沒有開啟 MySQL 功能', [$p('在 XAMPP Control Panel 的 Apache 那一列按「Config」→「PHP (php.ini)」，找到「;extension=pdo_mysql」（可用 Ctrl+F 搜尋 pdo_mysql），刪掉開頭的分號後存檔，再把 Apache 按 Stop、再按 Start。'), $p('如果前面本來就沒有分號，請把這個畫面截圖給學生。')],
+                '請在 XAMPP 的 php.ini 打開 extension=pdo_mysql，再重新啟動 Apache。');
+        case 'E2':
+            $at = config('db_host') . ':' . (int)config('db_port');
+            setup_page('連不到 MySQL', [$p('請在 XAMPP Control Panel 按 MySQL 的 Start，等它變綠色後重新整理這一頁。'), $p('如果 MySQL 不是用 3306 埠，請用記事本打開 ' . $code($v['config']) . '，修改 db_port。（目前設定：' . h($at) . '）')],
+                "請在 XAMPP Control Panel 啟動 MySQL 後重新整理。（目前設定：{$at}）");
+        case 'E3':
+            $user = (string)config('db_user');
+            setup_page('MySQL 帳號或密碼不對', [$p('網站用帳號「' . h($user) . '」連 MySQL 被拒絕。請用記事本打開 ' . $code($v['config']) . '，把 db_user 和 db_pass 改成你的 MySQL 帳號密碼，存檔後重新整理。')],
+                "網站用帳號「{$user}」連 MySQL 被拒絕，請修改 config.php 的 db_user、db_pass。");
+        case 'E4':
+            $blocks = [];
+            $canSetup = db_setup_allowed() && (($o['dbMissing'] ?? false) || ($o['empty'] ?? false));
+            if ($canSetup && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['stockt_setup'])) {
+                if (!check_csrf($_POST['csrf'] ?? null)) {
+                    $o['failCode'] = 403;
+                } else {
+                    $fail = db_run_setup();
+                    if ($fail === null) {
+                        setup_page('資料庫建好了', [$p('<a href="login.php">前往登入</a>')], '資料庫建好了', 200);
+                    }
+                    $o['failCode'] = $fail;
+                }
+            }
+            if ($canSetup) {
+                if (isset($o['failCode'])) {
+                    $blocks[] = '<p style="color:#b42318">建立失敗（錯誤代碼 ' . h((string)$o['failCode']) . '）。請重新整理這一頁，照畫面上的步驟做。</p>';
+                }
+                $blocks[] = $p('最快的方法：按下方的「建立資料庫」。也可以用 phpMyAdmin 匯入：');
+                $blocks[] = '<form method="post" style="margin:16px 0"><input type="hidden" name="csrf" value="' . h(csrf_token()) . '">'
+                    . '<button type="submit" name="stockt_setup" value="1" style="font-size:16px;padding:8px 18px">建立資料庫</button>'
+                    . '<div style="font-size:14px;color:#555;margin-top:6px">會用 data\\stockt.sql 建立「' . h($v['db']) . '」資料庫。</div></form>';
+                $blocks[] = $p('或用 phpMyAdmin 匯入：');
+            }
+            $blocks[] = $importSteps();
+            setup_page('還沒匯入資料庫', $blocks, '請先開網站首頁照說明設定資料庫。');
+        case 'E6':
+            $db = $v['db'];
+            setup_page('資料庫和這份網站對不上', [
+                $p('資料庫「' . h($db) . '」不是這份網站附的版本，或上次匯入沒有完成。'),
+                $p('如果你也匯入過別組、資料夾同名的作業，「' . h($db) . '」可能是那組的，請不要刪，改做最後一段。'),
+                $p('<b>不是別組的：</b>在 phpMyAdmin 左邊點「' . h($db) . '」→ 上方「操作」→「刪除資料庫 (DROP)」→ 按「確定」，再照下面的步驟重新匯入：'),
+                $importSteps(),
+                $p('<b>是別組的：</b>用記事本打開 ' . $code($v['config']) . '，把 db_name 改成別的名稱（例如 ' . h($db) . '2），存檔後重新整理這一頁，按「建立資料庫」。'),
+            ], '請先開網站首頁照說明設定資料庫。');
+        default:
+            $c = (string)($o['code'] ?? 0);
+            setup_page('資料庫發生錯誤', [$p('錯誤代碼 ' . h($c) . '。請把這個畫面截圖給學生。')], "錯誤代碼 {$c}。");
+    }
+}
+
+/**
+ * 在資料庫交易中執行 $fn。先拿具名鎖（GET_LOCK）再開始交易，
+ * 保住「同一時間只有一個寫入交易」：下單圈存不重複扣款、撮合與撤單不互搶、網頁順便跑行情不會同一人跑兩次。
+ * 鎖名含資料庫名稱：同一台 MySQL 上兩個安裝不會互卡。拿不到鎖丟 DbBusy。
  */
 function tx(callable $fn)
 {
     $pdo = db();
-    $pdo->exec('BEGIN IMMEDIATE');
+    if ($pdo->inTransaction()) {          // 目前沒有巢狀呼叫；真的有就沿用外層交易
+        return $fn($pdo);
+    }
+    $lock = substr('stockt_tx_' . config('db_name'), 0, 64);
+    $st = $pdo->prepare('SELECT GET_LOCK(?, 10)');
+    $st->execute([$lock]);
+    if ((int)$st->fetchColumn() !== 1) {
+        throw new DbBusy('資料庫忙碌中');
+    }
     try {
+        $pdo->beginTransaction();         // 一定要在拿到鎖之後才開始，讀到的才是最新資料
         $result = $fn($pdo);
-        $pdo->exec('COMMIT');
+        $pdo->commit();
         return $result;
     } catch (Throwable $e) {
-        $pdo->exec('ROLLBACK');
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         throw $e;
+    } finally {
+        try {
+            $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
+        } catch (Throwable $ignored) {
+            // 放鎖失敗不能蓋掉原本的例外；連線斷掉時 MySQL 會自動放鎖
+        }
     }
 }
 
@@ -245,7 +473,7 @@ function decrypt_secret(?string $enc): ?string
     return $plain === false ? null : $plain;
 }
 
-/** 台北時間的現在（SQLite 的 CURRENT_TIMESTAMP 是 UTC，所以寫入時間一律由 PHP 給）。 */
+/** 台北時間的現在（寫入時間一律由 PHP 給，台北時間）。 */
 function now_local(): string
 {
     // 測試時可設 $GLOBALS['MARKET_NOW'] 固定時間（與 _market.php 的 now_ts() 一致）
@@ -296,6 +524,9 @@ function api_init(): int
 {
     date_default_timezone_set(config('timezone'));
     set_exception_handler(function (Throwable $e) {
+        if ($e instanceof DbBusy) {
+            json_err('系統忙碌中，請再試一次', 503);
+        }
         if ($e instanceof UserError) {
             json_err($e->getMessage(), $e instanceof HttpError ? $e->getCode() : 400);
         }
@@ -353,4 +584,19 @@ function valid_symbol($s): string
         throw new UserError('股票代號格式不正確');
     }
     return $s;
+}
+
+// 網頁（非 API、非命令列）：資料庫忙碌時給一句話，不丟 PHP 錯誤堆疊。API 由 api_init() 另外處理。
+if (PHP_SAPI !== 'cli' && !str_contains($_SERVER['SCRIPT_NAME'] ?? '', '/api/')) {
+    set_exception_handler(function (Throwable $e) {
+        if ($e instanceof DbBusy) {
+            setup_page('系統忙碌中，請再試一次', ['<p>請稍等幾秒後重新整理這一頁。</p>'], '系統忙碌中，請再試一次', 503);
+        }
+        error_log('[stock] ' . $e);
+        if (!headers_sent()) {
+            http_response_code(500);
+            header('Content-Type: text/html; charset=utf-8');
+        }
+        echo '<p>伺服器錯誤，請重新整理再試一次。</p>';
+    });
 }

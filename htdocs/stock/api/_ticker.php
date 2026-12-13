@@ -56,7 +56,7 @@ function ticker_items(): array
 
     // 漲跌：證交所給的漲跌價差；沒有就跟再前一天的收盤比
     $in = implode(',', array_fill(0, count($symbols), '?'));
-    $rows = $pdo->prepare("SELECT d.symbol, d.close, d.change, COALESCE(s.name, d.symbol) AS name,
+    $rows = $pdo->prepare("SELECT d.symbol, d.close, d.`change`, COALESCE(s.name, d.symbol) AS name,
                                   (SELECT p.close FROM daily_value p WHERE p.symbol = d.symbol AND p.date < d.date ORDER BY p.date DESC LIMIT 1) AS prev
                            FROM daily_value d LEFT JOIN symbols s ON s.symbol = d.symbol
                            WHERE d.date = ? AND d.symbol IN ($in)");

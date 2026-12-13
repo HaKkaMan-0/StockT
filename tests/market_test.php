@@ -113,7 +113,7 @@ state_set('pause:2', (string)(now_ts() + 30));
 throws('收到 429 後暫停', fn() => rate_take(2), '429');
 
 echo "板塊代表股（審查 S2）\n";
-$pdo->exec("INSERT OR REPLACE INTO symbols (symbol, name, market, industry_code, type, updated_at) VALUES
+$pdo->exec("REPLACE INTO symbols (symbol, name, market, industry_code, type, updated_at) VALUES
   ('2330','台積電','TSE','24','EQUITY','x'),('2303','聯電','TSE','24','EQUITY','x'),('2454','聯發科','TSE','24','EQUITY','x'),
   ('2603','長榮','TSE','15','EQUITY','x'),('2609','陽明','TSE','15','EQUITY','x')");
 $pdo->exec("INSERT INTO user_sectors (user_id, industry_code, sort) VALUES (1, '15', 0), (1, '24', 1)");

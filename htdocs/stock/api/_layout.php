@@ -117,7 +117,7 @@ function load_layout(int $uid, string $device): array
 function save_layout(int $uid, string $device, $items): array
 {
     $clean = validate_layout($device, $items);
-    db()->prepare('INSERT OR REPLACE INTO user_layouts (user_id, device, layout, schema_version, updated_at) VALUES (?, ?, ?, ?, ?)')
+    db()->prepare('REPLACE INTO user_layouts (user_id, device, layout, schema_version, updated_at) VALUES (?, ?, ?, ?, ?)')
         ->execute([$uid, $device, json_encode($clean), LAYOUT_SCHEMA, now_local()]);
     return $clean;
 }

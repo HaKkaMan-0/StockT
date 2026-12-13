@@ -1,5 +1,5 @@
 <?php
-// 常駐行情程式：抓富果／證交所資料寫進 SQLite，瀏覽器只讀快取。
+// 常駐行情程式：抓富果／證交所資料寫進 MySQL，瀏覽器只讀快取。
 //
 //   C:\xampp\php\php.exe C:\xampp\stock_data\worker.php           一直跑（Ctrl+C 結束）
 //   php worker.php --once                                         跑一輪就結束（測試用）
@@ -45,16 +45,29 @@ if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
     fwrite(STDERR, "已經有一個 worker 在跑了。\n");
     exit(1);
 }
-db()->exec('PRAGMA journal_mode = WAL;');
-logmsg('worker 啟動（pid ' . getmypid() . '）' . (config('force_market_open') ? '，force_market_open 開啟' : ''));
-foreach (migrate_schema(db()) as $col) {
-    logmsg("已補上欄位 $col");
+if (!schema_ready(db())) {
+    fwrite(STDERR, "資料庫「" . config('db_name') . "」還沒有資料表，請先匯入資料庫（執行 seed.php，或在 phpMyAdmin 匯入 stockt.sql）。\n");
+    exit(1);
 }
+logmsg('worker 啟動（pid ' . getmypid() . '）' . (config('force_market_open') ? '，force_market_open 開啟' : ''));
 // 審查 T2：先清掉前幾天留下的委託，再進主迴圈撮合（否則隔天第一輪會用今天的價格撮合昨天的單）
 if (function_exists('expire_orders')) {
-    $n = expire_orders();
-    if ($n > 0) {
-        logmsg("啟動：{$n} 筆未成交委託已失效");
+    try {
+        $n = expire_orders();
+        if ($n > 0) {
+            logmsg("啟動：{$n} 筆未成交委託已失效");
+        }
+    } catch (DbBusy $e) {
+        logmsg('啟動：資料庫忙碌中，委託失效留到下一輪');   // daily_expire() 每分鐘會再跑
+    }
+}
+
+/** 長時間執行的連線被 MySQL 關掉（2006 server has gone away、2013 lost connection）：重連一次 */
+function worker_db_recover(Throwable $e): void
+{
+    if (in_array(db_error_code($e), [2006, 2013], true) || str_contains($e->getMessage(), 'gone away')) {
+        db_reconnect();
+        logmsg('資料庫連線中斷，已重新連線');
     }
 }
 
@@ -62,7 +75,12 @@ if (function_exists('expire_orders')) {
 $feeds = [];
 $usersAt = 0;
 while (true) {
-    state_set('worker_heartbeat', (string)getmypid());
+    try {
+        state_set('worker_heartbeat', (string)getmypid());
+    } catch (PDOException $e) {
+        worker_db_recover($e);
+        state_set('worker_heartbeat', (string)getmypid());
+    }
 
     // 每 30 秒重新讀使用者（有人新增或更換金鑰）
     if (now_ts() - $usersAt >= 30) {
@@ -92,7 +110,8 @@ while (true) {
         try {
             $f->tick();
         } catch (Throwable $e) {
-            logmsg("使用者 {$f->uid}：{$e->getMessage()}");
+            logmsg("使用者 {$f->uid}：{$e->getMessage()}");   // DbBusy：下一輪重試
+            worker_db_recover($e);
         }
     }
     try {
@@ -104,6 +123,7 @@ while (true) {
         daily_tickers($feeds);
     } catch (Throwable $e) {
         logmsg("每日作業錯誤：{$e->getMessage()}");
+        worker_db_recover($e);
     }
 
     if ($ONCE || ($UNTIL !== null && time() >= $UNTIL)) {

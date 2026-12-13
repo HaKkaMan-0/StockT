@@ -1,17 +1,18 @@
 <?php
 // 安裝與帳號管理（命令列執行）。Windows XAMPP：C:\xampp\php\php.exe C:\xampp\stock_data\seed.php …
-//   php seed.php                    安裝：建資料庫；還沒有帳號時建立管理員（問帳號、密碼；直接按 Enter 用 admin 與隨機密碼）
-//                                   並產生 10 組邀請碼（30 天有效），只顯示這一次
+//   php seed.php                    安裝：建 MySQL 資料庫（config.php 的 db_name）與資料表；還沒有帳號時建立管理員
+//                                   （問帳號、密碼；直接按 Enter 用 admin 與隨機密碼）並產生 10 組邀請碼，只顯示這一次
+//                                   --invite-days=天數：這 10 組的有效天數（預設 30）
 //   php seed.php invite [組數]      再產生邀請碼（預設 1 組，最多 50；--days=天數，預設 30）
 //   php seed.php admin 帳號         把帳號設成管理員；帳號不存在就建立（隨機密碼，只顯示一次）
 //   php seed.php passwd 帳號        忘記密碼：產生新的隨機密碼（只顯示一次）
 //   php seed.php twse               抓證交所全市場收盤（STOCK_DAY_ALL）存進資料庫，給首頁跑馬燈用
 //                                   --twse-json=檔案：連不到證交所時，用瀏覽器存下來的 JSON
 //   php seed.php --demo             另外建立本機開發用的 demo / demo1234（不要在對外的伺服器上用）
-//   php seed.php --reset            刪掉舊資料庫重建（會清掉所有資料）
+//   php seed.php --reset            刪掉資料庫裡所有資料表重建（會清掉所有資料；要輸入 yes 確認，或加 --yes）
 //   --yes                           不問問題，全部用預設值（管理員 admin、隨機密碼）
 //   --admin=帳號                    --yes 時管理員用這個帳號
-//   --data=資料夾                   config.php 與資料庫放在這個資料夾（打包免安裝版用，見 tools/make-portable-zip.sh）
+//   --data=資料夾                   config.php 放在這個資料夾（打包免安裝版用，見 tools/make-portable-zip.sh）
 declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {
@@ -19,7 +20,7 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
-// --data=資料夾：config.php 與資料庫放在別的地方（打包免安裝版時放進網站資料夾的 data/）
+// --data=資料夾：config.php 放在別的地方（打包免安裝版時放進網站資料夾的 data/）
 $dir = __DIR__;
 foreach ($argv as $a) {
     if (str_starts_with($a, '--data=')) {
@@ -48,37 +49,45 @@ if (empty($config['app_key'])) {
 date_default_timezone_set($config['timezone'] ?? 'Asia/Taipei');
 $now = date('Y-m-d H:i:s');
 
-if (in_array('--reset', $argv, true)) {
-    foreach (['', '-wal', '-shm'] as $suffix) {
-        @unlink($config['db_path'] . $suffix);
-    }
-    echo "已刪除舊資料庫。\n";
-}
-
-$pdo = new PDO('sqlite:' . $config['db_path'], null, null, [
-    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-]);
-
-// 舊版（改版前）的資料庫：表的結構不同，不能直接沿用
-$old = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('accounts','daily_candles','memos')")->fetchAll(PDO::FETCH_COLUMN);
-if ($old) {
-    fwrite(STDERR, "這是改版前的資料庫（有 " . implode('、', $old) . " 表）。請執行 php seed.php --reset 重建。\n");
-    exit(1);
-}
-
-$pdo->exec('PRAGMA journal_mode = WAL;');
-$pdo->exec('PRAGMA foreign_keys = ON;');
-
-$pdo->exec(file_get_contents(__DIR__ . '/schema.sql'));
-
-// 之後用網站共用的函式建帳號（預設自選股、板塊與註冊時一致）
+// 之後用網站共用的函式（連線、建帳號；預設自選股、板塊與註冊時一致）
 putenv("STOCK_DATA_DIR=$dir");
 require dirname(__DIR__) . '/htdocs/stock/api/_bootstrap.php';
 require dirname(__DIR__) . '/htdocs/stock/api/_auth.php';
-foreach (migrate_schema($pdo) as $col) {
-    echo "已補上欄位 {$col}" . ($col === 'orders.reserved' ? '（舊的未成交買單圈存視為 0，建議撤單重下）' : '') . "。\n";
+
+// 建資料庫：先用不帶資料庫名稱的連線 CREATE DATABASE（db() 帶資料庫名稱，資料庫不存在會直接 1049）
+$dbName = (string)config('db_name');
+if (!preg_match('/^[A-Za-z0-9_]{1,64}$/', $dbName)) {
+    fwrite(STDERR, "config.php 的 db_name 只能用英文、數字、底線（最多 64 字）：{$dbName}\n");
+    exit(1);
 }
+try {
+    $server = db_connect(false);
+} catch (PDOException $e) {
+    db_setup_error($e);   // 命令列：印出說明後結束（不印密碼）
+}
+$server->exec("CREATE DATABASE IF NOT EXISTS `$dbName` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+$server = null;
+$pdo = db();
+
+if (in_array('--reset', $argv, true)) {
+    $sure = in_array('--yes', $argv, true);
+    if (!$sure && function_exists('stream_isatty') && stream_isatty(STDIN)) {
+        echo "會刪掉資料庫「{$dbName}」裡所有的資料表和資料（帳號、委託、K 線全部清空）。確定的話輸入 yes：";
+        $sure = trim((string)fgets(STDIN)) === 'yes';
+    }
+    if (!$sure) {
+        fwrite(STDERR, "沒有確認，不重建。（命令列不能互動時加 --yes）\n");
+        exit(1);
+    }
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    foreach ($pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $t) {
+        $pdo->exec('DROP TABLE `' . str_replace('`', '``', $t) . '`');
+    }
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    echo "已刪除資料庫「{$dbName}」裡的舊資料表。\n";
+}
+
+run_sql_file($pdo, __DIR__ . '/schema.sql');
 
 require dirname(__DIR__) . '/htdocs/stock/api/_admin.php';
 // 輸入不對（帳號格式、組數…）只印訊息，不印 PHP 錯誤堆疊
@@ -113,7 +122,7 @@ function print_invites(array $r): void
     }
     echo "註冊網址：http://localhost/stock/register.php?code=邀請碼\n";
 }
-$days = (int)$opt('days', 30);
+$days = (int)$opt('invite-days', $opt('days', 30));
 
 switch ($args[0] ?? '') {
     case 'twse':
@@ -170,7 +179,7 @@ switch ($args[0] ?? '') {
             fwrite(STDERR, "請加上帳號，例如：php seed.php {$args[0]} teacher\n");
             exit(1);
         }
-        $st = $pdo->prepare('SELECT id, username FROM users WHERE username = ? COLLATE NOCASE');
+        $st = $pdo->prepare('SELECT id, username FROM users WHERE username = ?');
         $st->execute([$name]);
         $u = $st->fetch();
         if ($args[0] === 'admin') {
@@ -201,8 +210,8 @@ switch ($args[0] ?? '') {
         exit(1);
 }
 
-$tables = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")->fetchAll(PDO::FETCH_COLUMN);
-echo "資料庫：{$config['db_path']}\n資料表（" . count($tables) . "）：" . implode(', ', $tables) . "\n";
+$tables = $pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+echo '資料庫：' . config('db_host') . ':' . (int)config('db_port') . " / {$dbName}\n資料表（" . count($tables) . "）：" . implode(', ', $tables) . "\n";
 
 // 產業別（證交所產業代碼）
 $sectors = [
@@ -215,7 +224,7 @@ $sectors = [
     '32' => '文化創意業', '33' => '農業科技業', '34' => '電子商務', '35' => '綠能環保',
     '36' => '數位雲端', '37' => '運動休閒', '38' => '居家生活',
 ];
-$ins = $pdo->prepare('INSERT OR IGNORE INTO sectors (code, name) VALUES (?, ?)');
+$ins = $pdo->prepare('INSERT INTO sectors (code, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE code = code');
 foreach ($sectors as $code => $name) {
     $ins->execute([(string)$code, $name]);
 }
@@ -227,7 +236,7 @@ $syms = [
     ['2882', '國泰金', '17', 'EQUITY'], ['2603', '長榮', '15', 'EQUITY'], ['2002', '中鋼', '10', 'EQUITY'],
     ['0050', '元大台灣50', '00', 'ETF'], ['0056', '元大高股息', '00', 'ETF'], ['00878', '國泰永續高股息', '00', 'ETF'],
 ];
-$ins = $pdo->prepare('INSERT OR IGNORE INTO symbols (symbol, name, market, industry_code, type, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
+$ins = $pdo->prepare('INSERT INTO symbols (symbol, name, market, industry_code, type, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE symbol = symbol');
 foreach ($syms as [$s, $n, $ind, $type]) {
     $ins->execute([$s, $n, 'TSE', $ind, $type, $now]);
 }
@@ -287,7 +296,9 @@ if (in_array('--demo', $argv, true)) {
         : "帳號 demo 已存在，略過。\n";
 }
 if (!$firstInstall) {
-    $open = (int)$pdo->query("SELECT COUNT(*) FROM invite_codes WHERE used_by IS NULL AND disabled_at IS NULL AND expires_at > '$now'")->fetchColumn();
+    $st = $pdo->prepare('SELECT COUNT(*) FROM invite_codes WHERE used_by IS NULL AND disabled_at IS NULL AND expires_at > ?');
+    $st->execute([$now]);
+    $open = (int)$st->fetchColumn();
     echo "目前還有 {$open} 組未使用的邀請碼（管理員登入後在「管理」頁看；或 php seed.php invite 10 再產生）。\n";
 }
 echo "\n完成。接著開一個命令列視窗執行 worker：php " . __DIR__ . DIRECTORY_SEPARATOR . "worker.php\n";

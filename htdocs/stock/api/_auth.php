@@ -26,7 +26,7 @@ function create_account(PDO $pdo, string $username, string $password, ?int $invi
     foreach (DEFAULT_WATCHLIST as $i => $s) {
         $wl->execute([$uid, $s, $i, $now]);
     }
-    $us = $pdo->prepare('INSERT OR IGNORE INTO user_sectors (user_id, industry_code, sort) VALUES (?, ?, ?)');
+    $us = $pdo->prepare('INSERT INTO user_sectors (user_id, industry_code, sort) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE sort = sort');
     foreach (DEFAULT_SECTORS as $i => $c) {
         $us->execute([$uid, $c, $i]);
     }
@@ -36,7 +36,7 @@ function create_account(PDO $pdo, string $username, string $password, ?int $invi
 /** 帳號是否已存在（不分大小寫） */
 function username_taken(PDO $pdo, string $username): bool
 {
-    $st = $pdo->prepare('SELECT 1 FROM users WHERE username = ? COLLATE NOCASE');
+    $st = $pdo->prepare('SELECT 1 FROM users WHERE username = ?');
     $st->execute([$username]);
     return (bool)$st->fetchColumn();
 }
