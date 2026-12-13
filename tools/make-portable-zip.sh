@@ -127,7 +127,7 @@ mkconf "$tmpconf/config.php" "$tmpdb" "" 0
 out=$(php stock_data/seed.php --data="$tmpconf" --yes --admin="$admin" --invite-days="$invdays")
 password=$(printf '%s\n' "$out" | sed -nE 's/.*已建立管理員 [^，]+，密碼 ([A-Za-z0-9]+)（.*/\1/p')
 codes=$(printf '%s\n' "$out" | grep -E '^  [0-9A-F]{10}$' | sed 's/^  //')
-expires=$(printf '%s\n' "$out" | sed -nE 's/^邀請碼（每組只能用一次，到 ([0-9-]+ [0-9:]+) 前有效）：$/\1/p')
+expires=$(printf '%s\n' "$out" | sed -nE 's/^邀請碼（每組只能用一次，有效到 ([0-9]{4}-[0-9]{2}-[0-9]{2})）：$/\1/p')
 [ -n "$password" ] && [ -n "$codes" ] && [ -n "$expires" ] || { echo "seed.php 輸出不如預期：" >&2; printf '%s\n' "$out" >&2; exit 1; }
 
 # ---------------------------------------------------------------- 證交所收盤（跑馬燈；老師電腦不用連網）
@@ -236,7 +236,7 @@ cred="dist/$name-帳號.txt"
   echo "管理員密碼：$password"
   echo "（登入後可在「設定」改密碼；「管理」頁可以產生、停用邀請碼）"
   echo
-  echo "邀請碼（每組只能註冊一個帳號，有效到 ${expires:0:16} 為止）："
+  echo "邀請碼（每組只能註冊一個帳號，有效到 $expires）："
   printf '%s\n' "$codes" | sed 's/^/  /'
   echo
   echo "跑馬燈收盤日期：$tkdate"

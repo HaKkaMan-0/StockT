@@ -10,6 +10,12 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 const DEFAULT_WATCHLIST = ['2330', '2317', '2603', '0050'];
 const DEFAULT_SECTORS = ['24', '28', '15', '17', '27']; // 半導體、電子零組件、航運、金融保險、通信網路
 
+/** 邀請碼到期時間：$days 天後那一天的 23:59:59（台北時間），整天都能用。畫面只寫日期「有效到 YYYY-MM-DD」。 */
+function invite_expires_at(string $now, int $days): string
+{
+    return (new DateTimeImmutable($now))->modify("+$days days")->format('Y-m-d') . ' 23:59:59';
+}
+
 /**
  * 建立帳號、模擬帳戶、預設自選股與追蹤板塊。呼叫端要在 tx() 裡面。
  * register_user() 與 seed.php 共用，兩邊的預設值才會一致。
@@ -92,7 +98,7 @@ function create_invite(int $uid): array
             throw new UserError("最多同時有 {$max} 組未使用的邀請碼");
         }
         $code = strtoupper(substr(bin2hex(random_bytes(6)), 0, 10));
-        $expires = (new DateTimeImmutable($now))->modify('+' . (int)config('invite_days') . ' days')->format('Y-m-d H:i:s');
+        $expires = invite_expires_at($now, (int)config('invite_days'));
         $pdo->prepare('INSERT INTO invite_codes (code, created_by, expires_at, created_at) VALUES (?, ?, ?, ?)')
             ->execute([$code, $uid, $expires, $now]);
         return ['code' => $code, 'expires_at' => $expires];

@@ -69,7 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     break;
                 case 'invite':
                     $inv = create_invite($uid);
-                    $msg = "新的邀請碼：{$inv['code']}（到 {$inv['expires_at']} 前有效）";
+                    $msg = "新的邀請碼：{$inv['code']}（有效到 " . substr($inv['expires_at'], 0, 10) . '）';
                     break;
                 default:
                     throw new UserError('未知的操作');
@@ -234,7 +234,7 @@ $registerUrl = 'register.php?code=';
               elseif ($i['expires_at'] <= $now) echo '<span class="muted">已過期</span>';
               else echo '未使用';
             ?></td>
-            <td><?= h($i['expires_at']) ?></td>
+            <td><?= h(substr($i['expires_at'], 0, 10)) ?></td>
           </tr>
         <?php endforeach; ?>
         </tbody>

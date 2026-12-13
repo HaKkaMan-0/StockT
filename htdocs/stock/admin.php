@@ -30,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 case 'invites':
                     $r = admin_create_invites($uid, (int)($_POST['count'] ?? 0), (int)($_POST['days'] ?? 0));
                     $newCodes = $r['codes'];
-                    $msg = '已產生 ' . count($newCodes) . " 組邀請碼，到 {$r['expires_at']} 前有效。";
+                    $msg = '已產生 ' . count($newCodes) . ' 組邀請碼，有效到 ' . substr($r['expires_at'], 0, 10) . '。';
                     break;
                 case 'closed_today':
                     require_once __DIR__ . '/api/_engine.php';

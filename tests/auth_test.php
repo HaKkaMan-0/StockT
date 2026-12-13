@@ -39,4 +39,20 @@ throws('過期邀請碼', fn() => register_user($inv2['code'], 'friend_4', 'abcd
 for ($i = 0; $i < 4; $i++) create_invite(1); // 已用、過期的不算；inv3 還沒用，算一組
 throws('未使用的邀請碼最多 5 組', fn() => create_invite(1), '最多');
 
+echo "邀請碼到期：最後一天整天都能用（到 23:59:59，台北時間）\n";
+require_once __DIR__ . '/../htdocs/stock/api/_admin.php';
+check('invite_expires_at：7 天後那一天 23:59:59', invite_expires_at('2026-12-13 17:12:05', 7), '2026-12-20 23:59:59');
+check('invite_expires_at：跨年', invite_expires_at('2026-12-31 00:00:01', 1), '2027-01-01 23:59:59');
+$GLOBALS['MARKET_NOW'] = strtotime('2026-12-13 17:12:05 Asia/Taipei');
+$r = admin_create_invites(null, 2, 90);
+check('管理員產生：到期時間 = 打包日 + 90 天的 23:59:59', $r['expires_at'], '2027-03-13 23:59:59');
+$pdo->exec('DELETE FROM invite_codes WHERE created_by = 1 AND used_by IS NULL');
+$own = create_invite(1);
+check('使用者產生：invite_days 天後的 23:59:59', $own['expires_at'], (new DateTimeImmutable('2026-12-13'))->modify('+' . (int)config('invite_days') . ' days')->format('Y-m-d') . ' 23:59:59');
+$GLOBALS['MARKET_NOW'] = strtotime('2027-03-13 23:59:00 Asia/Taipei');
+check('最後一天 23:59 還能註冊', is_int(register_user($r['codes'][0], 'lastday', 'abcd1234')), true);
+$GLOBALS['MARKET_NOW'] = strtotime('2027-03-14 00:00:00 Asia/Taipei');
+throws('隔天 00:00 就過期', fn() => register_user($r['codes'][1], 'nextday', 'abcd1234'), '過期');
+unset($GLOBALS['MARKET_NOW']);
+
 finish();

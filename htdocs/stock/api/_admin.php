@@ -21,7 +21,7 @@ function admin_create_invites(?int $by, int $n, int $days): array
     }
     return tx(function (PDO $pdo) use ($by, $n, $days) {
         $now = now_local();
-        $expires = (new DateTimeImmutable($now))->modify("+$days days")->format('Y-m-d H:i:s');
+        $expires = invite_expires_at($now, $days);
         $ins = $pdo->prepare('INSERT INTO invite_codes (code, created_by, expires_at, created_at) VALUES (?, ?, ?, ?)');
         $codes = [];
         while (count($codes) < $n) {

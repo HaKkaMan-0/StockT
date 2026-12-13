@@ -116,7 +116,7 @@ $ask = function (string $q, string $default) use ($interactive): string {
 };
 function print_invites(array $r): void
 {
-    echo "邀請碼（每組只能用一次，到 {$r['expires_at']} 前有效）：\n";
+    echo '邀請碼（每組只能用一次，有效到 ' . substr($r['expires_at'], 0, 10) . "）：\n";
     foreach ($r['codes'] as $c) {
         echo "  $c\n";
     }
