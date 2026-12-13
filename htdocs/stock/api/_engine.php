@@ -572,7 +572,7 @@ function refresh_twse_daily(string $symbol): void
         vlog("證交所日 K：$symbol " . count($rows) . ' 筆');
     } catch (DbBusy $e) {
         state_clear($k);   // 資料庫忙碌：下一輪再抓，不要等 30 分鐘
-        logmsg("證交所日 K $symbol：資料庫忙碌，下一輪重試");
+        logmsg("證交所日 K {$symbol}：資料庫忙碌，下一輪重試");
     } catch (UserError $e) {
         logmsg("證交所日 K $symbol 失敗：{$e->getMessage()}");
     }
