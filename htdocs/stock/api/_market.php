@@ -284,6 +284,12 @@ function state_set(string $key, string $value): void
         ->execute([$key, $value, now_ts()]);
 }
 
+/** 刪掉一筆狀態（例如資料庫忙碌時清掉「做過了」的記號，下一輪重做） */
+function state_clear(string $key): void
+{
+    db()->prepare('DELETE FROM app_state WHERE `key` = ?')->execute([$key]);
+}
+
 /** worker 最近 60 秒內有心跳（審查 T3：15 秒太敏感，worker 抓證交所日 K 時會停幾秒） */
 function worker_alive(): bool
 {

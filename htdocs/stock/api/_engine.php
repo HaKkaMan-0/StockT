@@ -484,7 +484,12 @@ class UserFeed
         }
         try {
             foreach ($this->ws->receive() as $raw) {
-                $this->handle(json_decode($raw, true) ?: []);
+                try {
+                    $this->handle(json_decode($raw, true) ?: []);
+                } catch (DbBusy $e) {
+                    // 資料庫忙碌（撮合拿不到寫入鎖）：這筆推送略過，連線照常；下一筆報價或下一輪會再撮合
+                    logmsg("使用者 {$this->uid}：資料庫忙碌，略過一筆推送");
+                }
             }
         } catch (Throwable $e) {
             logmsg("使用者 {$this->uid}：WebSocket 中斷（{$e->getMessage()}）");
@@ -565,6 +570,9 @@ function refresh_twse_daily(string $symbol): void
         $rows = twse_daily($symbol, $from, local_dt()->format('Y-m-d'));
         write_candles(0, $symbol, 'D', daily_rows_to_bars($rows));
         vlog("證交所日 K：$symbol " . count($rows) . ' 筆');
+    } catch (DbBusy $e) {
+        state_clear($k);   // 資料庫忙碌：下一輪再抓，不要等 30 分鐘
+        logmsg("證交所日 K $symbol：資料庫忙碌，下一輪重試");
     } catch (UserError $e) {
         logmsg("證交所日 K $symbol 失敗：{$e->getMessage()}");
     }
@@ -598,7 +606,7 @@ function daily_stock_day_all(): void
     }
     state_set('stock_day_all', 'trying');
     try {
-        [$code, $rows] = http_get_json(TWSE_STOCK_DAY_ALL, [], 30);
+        [$code, $rows] = http_get_json(config('twse_stock_day_all_url') ?? TWSE_STOCK_DAY_ALL, [], 30);
         if ($code >= 400 || !is_array($rows)) {
             throw new UserError("HTTP $code");
         }
@@ -615,13 +623,18 @@ function daily_stock_day_all(): void
         state_set('stock_day_all', $today);
         logmsg('證交所 STOCK_DAY_ALL：' . count($parsed) . ' 檔');
         try {
-            [$c2, $rows2] = http_get_json(TWSE_COMPANIES_URL, [], 30);
+            [$c2, $rows2] = http_get_json(config('twse_companies_url') ?? TWSE_COMPANIES_URL, [], 30);
             if ($c2 < 400 && is_array($rows2)) {
                 logmsg('上市公司產業別：' . store_industries(twse_parse_industries($rows2)) . ' 檔');
             }
+        } catch (DbBusy $e) {
+            throw $e;   // 交給外層：整個重做（收盤資料重寫一次無妨），產業別才不會今天就漏掉
         } catch (Throwable $e) {
             logmsg("上市公司產業別失敗：{$e->getMessage()}");
         }
+    } catch (DbBusy $e) {
+        state_clear('stock_day_all');   // 資料庫忙碌不是證交所失敗：下一輪就重試，不要等 30 分鐘
+        logmsg('證交所 STOCK_DAY_ALL：資料庫忙碌，下一輪重試');
     } catch (Throwable $e) {
         logmsg("證交所 STOCK_DAY_ALL 失敗：{$e->getMessage()}（30 分鐘後重試）");
     }

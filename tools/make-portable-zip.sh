@@ -135,7 +135,7 @@ if twse=$(php stock_data/seed.php twse --data="$tmpconf" ${twsejson:+--twse-json
   tkdate=$(printf '%s\n' "$twse" | sed -nE 's/^證交所收盤：([0-9-]+)，.*/\1/p')
   echo "$twse"
 elif [ $mockok = 1 ]; then
-  tkdate="（沒有證交所資料，跑馬燈顯示模擬資料）"
+  tkdate="沒有證交所資料，跑馬燈顯示模擬資料"
   echo "抓不到證交所收盤（$twse），因為有 --allow-mock-ticker 照樣打包" >&2
 else
   echo "抓不到證交所收盤：$twse" >&2

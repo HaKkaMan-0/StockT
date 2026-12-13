@@ -46,6 +46,8 @@ function config(?string $key = null)
             'fugle_base' => '',              // 測試用：富果 REST 網址改指到假伺服器（平常留空）
             'fugle_ws' => '',                // 測試用：富果 WebSocket 網址
             'twse_holidays_url' => null,     // 測試用：開休市表網址（空字串＝不連網；null＝證交所 OpenAPI）
+            'twse_stock_day_all_url' => null, // 測試用：STOCK_DAY_ALL 網址（null＝證交所 OpenAPI）
+            'twse_companies_url' => null,    // 測試用：上市公司產業別網址（null＝證交所 OpenAPI）
         ];
     }
     return $key === null ? $config : ($config[$key] ?? null);

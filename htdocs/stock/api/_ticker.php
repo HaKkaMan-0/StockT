@@ -32,7 +32,7 @@ function ticker_items(): array
     $symbols = [];
     $codes = $pdo->query('SELECT industry_code FROM user_sectors GROUP BY industry_code ORDER BY COUNT(*) DESC, MIN(sort)')->fetchAll(PDO::FETCH_COLUMN);
     $bySector = $pdo->prepare('SELECT d.symbol FROM daily_value d JOIN symbols s ON s.symbol = d.symbol
-                               WHERE d.date = ? AND s.industry_code = ? ORDER BY d.trade_value DESC LIMIT ?');
+                               WHERE d.date = ? AND s.industry_code = ? ORDER BY d.trade_value DESC, d.symbol LIMIT ?');
     foreach ($codes as $code) {
         $bySector->execute([$date, $code, TICKER_PER_SECTOR]);
         foreach ($bySector->fetchAll(PDO::FETCH_COLUMN) as $s) {
@@ -40,7 +40,7 @@ function ticker_items(): array
         }
     }
     if (count($symbols) < TICKER_MIN) {
-        $top = $pdo->prepare('SELECT symbol FROM daily_value WHERE date = ? ORDER BY trade_value DESC LIMIT ?');
+        $top = $pdo->prepare('SELECT symbol FROM daily_value WHERE date = ? ORDER BY trade_value DESC, symbol LIMIT ?');
         $top->execute([$date, TICKER_MAX]);
         foreach ($top->fetchAll(PDO::FETCH_COLUMN) as $s) {
             if (count($symbols) >= TICKER_MIN) {
@@ -49,7 +49,7 @@ function ticker_items(): array
             $symbols[(string)$s] = true;
         }
     }
-    $symbols = array_slice(array_keys($symbols), 0, TICKER_MAX);
+    $symbols = array_slice(array_map('strval', array_keys($symbols)), 0, TICKER_MAX); // 數字代號鍵會變成 int，綁進 IN (…) 會變成數字比較
     if (!$symbols) {
         return ticker_mock($today);
     }

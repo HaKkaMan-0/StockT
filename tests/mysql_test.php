@@ -9,6 +9,7 @@ require __DIR__ . '/../htdocs/stock/api/_trade.php';
 require __DIR__ . '/../htdocs/stock/api/_history.php';
 require __DIR__ . '/../htdocs/stock/api/_ticker.php';
 require __DIR__ . '/../htdocs/stock/api/_engine.php';
+require __DIR__ . '/../htdocs/stock/api/_drawings.php';
 
 $pdo = db();
 $GLOBALS['MARKET_NOW'] = strtotime('2026-12-09 10:30:00 Asia/Taipei'); // 週三盤中
@@ -52,6 +53,20 @@ check('mock_real_closes 用 change 回推前一天', $real['2026-12-07'] ?? $rea
 state_set('mysql_test', 'v1');
 state_set('mysql_test', 'v2');
 check('app_state 寫入覆寫（REPLACE INTO `key`）', state_get('mysql_test')['value'], 'v2');
+
+echo "3b. 最長的合法輸入寫得進去（strict 模式超長會直接報錯）\n";
+$long = register_user($codes[2], str_repeat('a', 20), 'abcd1234');
+check('20 字帳號', $pdo->query("SELECT username FROM users WHERE id = $long")->fetchColumn(), str_repeat('a', 20));
+$pdo->exec("INSERT INTO symbols (symbol, name, market, industry_code, type, updated_at) VALUES ('00981A', '主動統一台股增長', 'TSE', '00', 'ETF', 'x')");
+$pdo->prepare('INSERT INTO watchlist (user_id, symbol, sort, added_at) VALUES (?, ?, 99, ?)')->execute([$long, valid_symbol('00981a'), now_local()]);
+check('7 字代號（自選股）', $pdo->query("SELECT symbol FROM watchlist WHERE user_id = $long AND sort = 99")->fetchColumn(), '00981A');
+write_quote($long, '00981A', ['price' => 10.0, 'prev_close' => 10.0, 'open' => 10.0, 'trade_date' => '2026-12-09',
+    'bids' => [['price' => 9.99, 'size' => 10]], 'asks' => [['price' => 10.0, 'size' => 10]]], 'mock');
+$o = place_order($long, '00981A', 'B', 'LIMIT', 9.9, 1000, read_quote($long, '00981A'));
+check('7 字代號（下單）', $o['symbol'], '00981A');
+$dr = create_drawing($long, '00981A', 'horizontalStraightLine', [['timestamp' => 1796400000000, 'value' => 10.5]]);
+check('最長的圖形名稱 horizontalStraightLine', list_drawings($long, '00981A')[0]['name'] ?? null, 'horizontalStraightLine');
+throws('超過 20 字的帳號被程式擋下（不是 SQL 錯誤）', fn() => register_user($codes[3], str_repeat('b', 21), 'abcd1234'), '3 到 20');
 
 echo "4. 併發下單：金額只夠一筆，只圈存一筆\n";
 $pdo->prepare('UPDATE sim_accounts SET cash = 150000 WHERE user_id = ?')->execute([$josh]);
@@ -115,8 +130,40 @@ $lk->execute([substr('stockt_tx_' . config('db_name'), 0, 64)]);
 $GLOBALS['MARKET_NOW'] += 10;
 engine_inline_tick($josh);   // 不能丟例外（拿不到鎖時直接 return，不讓整個 API 回 503）
 check('inline 引擎拿不到鎖：不丟例外、不寫狀態', state_get("inline:$josh")['at'] ?? null, $at);
+// 證交所收盤匯入遇到 DbBusy：不能當成證交所失敗而等 30 分鐘
+$day = $GLOBALS['TEST_DIR'] . '/day_all.json';
+$rowsJson = [];
+foreach (['2330' => '1,080.00', '2454' => '1,510.00', '2603' => '190.50', '0050' => '196.35'] as $c => $px) {
+    $rowsJson[] = ['Date' => '1151209', 'Code' => (string)$c, 'Name' => 'x', 'ClosingPrice' => $px, 'TradeValue' => '900', 'TradeVolume' => '1000', 'Change' => '+1.0'];
+}
+file_put_contents($day, json_encode($rowsJson));
+$GLOBALS['MARKET_NOW'] = strtotime('2026-12-09 15:00:00 Asia/Taipei');
+file_put_contents($GLOBALS['TEST_DIR'] . '/empty.json', '[]');
+// 子行程用的 config：證交所網址改指到本機檔案（不連網）
+$conf = ['twse_stock_day_all_url' => 'file://' . $day, 'twse_companies_url' => 'file://' . $GLOBALS['TEST_DIR'] . '/empty.json'] + $GLOBALS['TEST_CONFIG'];
+file_put_contents($GLOBALS['TEST_DIR'] . '/config.php', '<?php return ' . var_export($conf, true) . ';');
+$child2 = $GLOBALS['TEST_DIR'] . '/dayall.php';
+file_put_contents($child2, '<?php
+require ' . var_export(__DIR__ . '/../htdocs/stock/api/_bootstrap.php', true) . ';
+require ' . var_export(__DIR__ . '/../htdocs/stock/api/_engine.php', true) . ';
+$GLOBALS["MARKET_NOW"] = ' . $GLOBALS['MARKET_NOW'] . ';
+daily_stock_day_all();
+$s = state_get("stock_day_all");
+echo $s === null ? "none" : $s["value"];');
+$runDayAll = function () use ($child2) {
+    $p = proc_open(['php', $child2], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, ['STOCK_DATA_DIR' => $GLOBALS['TEST_DIR']] + getenv());
+    $out = stream_get_contents($pipes[1]);
+    stream_get_contents($pipes[2]);
+    proc_close($p);
+    return trim((string)preg_replace('/^.*\n/s', '', $out));
+};
+check('拿不到鎖：STOCK_DAY_ALL 狀態被清掉（下一輪重試，不是 trying）', $runDayAll(), 'none');
+check('拿不到鎖：沒有寫進收盤', (int)$pdo->query("SELECT COUNT(*) FROM daily_value WHERE date = '2026-12-09'")->fetchColumn(), 0);
 $other->exec('DO RELEASE_LOCK(' . $other->quote(substr('stockt_tx_' . config('db_name'), 0, 64)) . ')');
-$GLOBALS['MARKET_NOW'] -= 10;
+check('放鎖後下一輪：匯入完成', $runDayAll(), '2026-12-09');
+check('放鎖後：收盤寫進去', (int)$pdo->query("SELECT COUNT(*) FROM daily_value WHERE date = '2026-12-09'")->fetchColumn(), 4);
+$pdo->exec("DELETE FROM daily_value WHERE date = '2026-12-09'");
+$GLOBALS['MARKET_NOW'] = strtotime('2026-12-09 10:30:00 Asia/Taipei');
 
 echo "5. 每個 LIMIT ? 都跑一次\n";
 $pdo->exec("INSERT INTO candles (user_id, symbol, timeframe, ts, open, high, low, close, volume) VALUES
@@ -213,9 +260,10 @@ $writeConf(['db_name' => $name1, 'build_id' => $build, 'db_pass' => 'Secret-pw-9
 [$code, $body] = $http('GET', 'home.php');
 check('E3 密碼錯：標題', [$code, $title($body)], [500, 'MySQL 帳號或密碼不對']);
 check('E3 畫面不出現密碼', str_contains($body, 'Secret-pw-9'), false);
-$writeConf(['db_name' => $name1, 'build_id' => $build, 'db_port' => 1]);
+$writeConf(['db_name' => $name1, 'build_id' => $build, 'db_port' => 1, 'db_pass' => 'Secret-pw-9']);
 [, $body] = $http('GET', 'home.php');
 check('E2 連不到 MySQL', $title($body), '連不到 MySQL');
+check('E2 畫面不出現密碼', str_contains($body, 'Secret-pw-9'), false);
 $writeConf(['db_name' => $name1, 'build_id' => 'ffffffffffffffff']);
 [, $body] = $http('GET', 'home.php');
 check('E6 打包標記不符', $title($body), '資料庫和這份網站對不上');
@@ -242,6 +290,13 @@ $name4 = $GLOBALS['TEST_DB'] . '_x';
 $writeConf(['db_name' => $name4, 'build_id' => $build]);
 [$code, $body] = $http('GET', 'home.php');
 check('E4 資料庫不存在', [$code, $title($body)], [500, '還沒匯入資料庫']);
+// 非本機（從 127.0.0.2 連線，REMOTE_ADDR 不是 127.0.0.1／::1）：沒有按鈕，POST 也不建立
+$ch = curl_init("http://127.0.0.1:$port/stock/home.php");
+curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_INTERFACE => '127.0.0.2', CURLOPT_POSTFIELDS => 'stockt_setup=1&csrf=x']);
+$remote = (string)curl_exec($ch);
+curl_close($ch);
+check('非本機：沒有建立資料庫按鈕', [str_contains($remote, '還沒匯入資料庫'), str_contains($remote, '建立資料庫</button>')], [true, false]);
+check('非本機 POST：資料庫沒有被建立', (int)test_server()->query("SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '$name4'")->fetchColumn(), 0);
 check('E4 有建立資料庫按鈕', str_contains($body, '建立資料庫</button>'), true);
 check('E4 顯示 stockt.sql 完整路徑', str_contains($body, h(realpath($dir) . DIRECTORY_SEPARATOR . 'stockt.sql')), true);
 check('E4 phpMyAdmin 連結', str_contains($body, 'href="http://127.0.0.1:' . $port . '/phpmyadmin/"'), true);
@@ -256,6 +311,17 @@ check('建立後首頁 200', $code, 200);
 preg_match('/name="csrf" value="([^"]+)"/', $page, $m);
 [$code, $body] = $http('POST', 'login.php', ['username' => 'JOSH', 'password' => 'abcd1234', 'csrf' => $m[1] ?? '']);
 check('建立的資料庫可以登入（帳號大寫 JOSH 也行）', $code, 302);
+$cookie2 = "$dir/cookie2.txt";
+$ch = curl_init("http://127.0.0.1:$port/stock/register.php?code=" . $codes[4]);
+curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_COOKIEJAR => $cookie2, CURLOPT_COOKIEFILE => $cookie2]);
+preg_match('/name="csrf" value="([^"]+)"/', (string)curl_exec($ch), $m2);
+curl_setopt_array($ch, [CURLOPT_POSTFIELDS => http_build_query(['code' => $codes[4], 'username' => 'newbie', 'password' => 'abcd12345', 'password2' => 'abcd12345', 'csrf' => $m2[1] ?? ''])]);
+curl_exec($ch);
+$regCode = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+curl_close($ch);
+$imp4 = db_connect(false);
+$imp4->exec("USE `$name4`");
+check('匯入的資料庫：邀請碼可以註冊新帳號', [$regCode, (int)$imp4->query("SELECT COUNT(*) FROM users WHERE username = 'newbie'")->fetchColumn()], [302, 1]);
 
 echo "6（HTTP）. 自選股重複加入不報錯、排序正確\n";
 [, $page] = $http('GET', 'index.php');
@@ -268,7 +334,7 @@ $list = array_column(json_decode($b2, true)['data'] ?? [], 'symbol');
 check('2454 只出現一次、排在最後', [array_count_values($list)['2454'] ?? 0, end($list)], [1, '2454']);
 $w = db_connect(false);
 $w->exec("USE `$name4`");
-$sorts = $w->query('SELECT sort FROM watchlist ORDER BY sort')->fetchAll(PDO::FETCH_COLUMN);
+$sorts = $w->query("SELECT sort FROM watchlist WHERE user_id = $josh ORDER BY sort")->fetchAll(PDO::FETCH_COLUMN);
 check('sort 連續不重複', $sorts, range(0, count($sorts) - 1));
 
 echo "8b. 設定頁刪除 keyerr（`key` 欄位）\n";

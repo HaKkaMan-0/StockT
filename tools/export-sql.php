@@ -91,6 +91,7 @@ function export_sql(PDO $pdo, string $dbName, string $buildId, string $out): arr
     $w('-- StockT 資料庫（打包時間 ' . date('Y-m-d H:i:s') . "，證交所收盤日期 {$tkdate}）");
     $w("-- 在 phpMyAdmin 按「匯入」選這個檔案即可，會建立資料庫 `{$dbName}`");
     $w('SET NAMES utf8mb4;');
+    $w("SET SESSION sql_mode = REPLACE(@@SESSION.sql_mode, 'NO_BACKSLASH_ESCAPES', '');");   // 字串用反斜線跳脫
     $w('SET FOREIGN_KEY_CHECKS = 0;');
     $w("CREATE DATABASE IF NOT EXISTS `{$dbName}` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;");
     $w("USE `{$dbName}`;");
