@@ -1,5 +1,6 @@
 <?php
-// 入口網站的報價跑馬燈：前一交易日收盤價（證交所 STOCK_DAY_ALL，worker 每天抓一次存在 daily_value）。
+// 入口網站的報價跑馬燈：證交所最近一個交易日的收盤價（STOCK_DAY_ALL 存在 daily_value；
+// 完整版由 worker 每天 14:30 後抓一次，免安裝版在打包時放進去，老師電腦不用連網）。
 // 不用即時報價：訪客和已登入看同一份，不牽涉富果的行情（富果不允許把行情提供給別人）。
 declare(strict_types=1);
 
@@ -14,13 +15,13 @@ const TICKER_MAX = 30;
 
 /**
  * 回傳 ['date' => 收盤日, 'source' => 'twse'|'mock', 'items' => [[代號, 名稱, 收盤, 漲跌幅%, 1 漲／0 跌／2 平], ...]]
- * 收盤日一律早於今天（台北），也就是「前一交易日」。
+ * 收盤日是 daily_value 裡不晚於今天的最新一天（當天 14:30 後抓到的收盤當天就會顯示）。
  */
 function ticker_items(): array
 {
     $pdo = db();
     $today = local_dt()->format('Y-m-d');
-    $st = $pdo->prepare('SELECT MAX(date) FROM daily_value WHERE date < ? AND close IS NOT NULL');
+    $st = $pdo->prepare('SELECT MAX(date) FROM daily_value WHERE date <= ? AND close IS NOT NULL');
     $st->execute([$today]);
     $date = $st->fetchColumn() ?: null;
     if ($date === null) {
@@ -84,7 +85,7 @@ function ticker_row(string $symbol, string $name, float $close, ?float $prev): a
     return [$symbol, $name, number_format($close, price_decimals($close, $symbol)), number_format(abs($pct), 2) . '%', $dir];
 }
 
-/** 還沒抓到證交所資料（開發環境、剛安裝）：用模擬行情的前一交易日收盤，並標明是模擬資料 */
+/** 還沒抓到證交所資料（開發環境、剛安裝）：用模擬行情的最近收盤，並標明是模擬資料 */
 function ticker_mock(string $today): array
 {
     $items = [];

@@ -77,7 +77,7 @@
   hdMeasure();
   window.addEventListener('resize', hdMeasure);
 
-  // ---------------------------------------------------------------- 跑馬燈：前一交易日收盤
+  // ---------------------------------------------------------------- 跑馬燈：證交所收盤價
   // requestAnimationFrame 推動（每秒 45px），項目複製一份，走完一半接回開頭。
   // 不用 CSS 動畫：Josh 的手機上 CSS 版不會動。只有滑鼠移上去或鍵盤 Tab 進來才暫停。
   const tk = $('tk');
@@ -85,7 +85,7 @@
   const tkBtn = $('tkBtn');
   const tkData = json('tkData', { items: [] });
   if (tk && track && tkBtn) {
-    const title = tkData.mock ? '模擬資料（還沒抓到證交所收盤）' : `前一交易日收盤${tkData.date ? `（${tkData.date}）` : ''}`;
+    const title = tkData.mock ? '模擬資料（還沒抓到證交所收盤）' : `收盤價${tkData.date ? `（${tkData.date}）` : ''}`;
     [false, true].forEach((dup) => {
       (tkData.items || []).forEach(([sym, name, close, pct, dir]) => {
         const a = document.createElement('a');

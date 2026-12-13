@@ -68,7 +68,7 @@ tests/   *_test.php（PHP）、indicators.test.js、theme_test.js、drawing_test
 5. 開 <http://localhost/stock/>，用 admin 登入後到「設定」貼上富果金鑰（不貼就用模擬行情）。帳號不分大小寫。
 
 > 不用 XAMPP 快速試跑：專案根目錄 `php -S 127.0.0.1:8080 -t htdocs` 加上 `php stock_data/worker.php`。
-> 晚上想測撮合：`config.php` 設 `'force_market_open' => true`（交報告前改回 false）。
+> 晚上想測撮合：`config.php` 設 `'force_market_open' => true`（任何時間都能模擬下單；免安裝版預設就是 true）。
 > 國定休市日：寫在 `config.php` 的 `holidays`（不收單、不撮合）。
 
 ## 資料表（16 張＋4 張輔助）
@@ -131,7 +131,7 @@ K 線圖上方工具列：線段、水平線、矩形、斐波那契回撤、日
 
 `home.php`（首頁）、`login.php`、`register.php` 依美術總監的入口網站設計：共用頁首（sticky）與報價跑馬燈，版面片段在 `api/_entry.php`，樣式 `assets/css/entry.css`，互動 `assets/js/entry.js`。大字 STOCKT 用自架的 Archivo 900（`assets/fonts/`，只有拉丁字母，SIL OFL 1.1）。
 
-- **跑馬燈**：證交所**前一交易日收盤**（`daily_value`，worker 每天抓一次 `STOCK_DAY_ALL`），不用即時報價，訪客和已登入看同一份。漲跌用證交所的漲跌價差，沒有就跟再前一天比。股票是有人追蹤的板塊各取成交值前 3 名，不足 20 檔用全市場成交值補（最多 30 檔）。還沒抓到證交所資料時用模擬行情，並標明「模擬資料」。點一檔：已登入進看盤頁切到那檔（`index.php?symbol=`），未登入去登入頁。用 JS（requestAnimationFrame）推動；滑鼠移上去或鍵盤 Tab 進來暫停，有暫停／播放鈕，系統設了減少動態效果時先停著。
+- **跑馬燈**：證交所**最近一個交易日的收盤價**（`daily_value`；完整版 worker 每天 14:30 後抓一次 `STOCK_DAY_ALL`，免安裝版在打包時放進去，老師電腦不用連網；`seed.php twse` 可手動抓），標題寫「收盤價（日期）」，不用即時報價，訪客和已登入看同一份。漲跌用證交所的漲跌價差，沒有就跟再前一天比。股票是有人追蹤的板塊各取成交值前 3 名，不足 20 檔用全市場成交值補（最多 30 檔）。還沒抓到證交所資料時用模擬行情，並標明「模擬資料」。點一檔：已登入進看盤頁切到那檔（`index.php?symbol=`），未登入去登入頁。用 JS（requestAnimationFrame）推動；滑鼠移上去或鍵盤 Tab 進來暫停，有暫停／播放鈕，系統設了減少動態效果時先停著。
 - **開發者**：首頁最底三格，資料在 `config/developers.json`（照片放 `assets/img/`，3:4）。
 - 登入、註冊只換版面，PHP 邏輯、欄位、錯誤訊息不變；`register.php?code=XXX` 帶入邀請碼（自動大寫）。
 
@@ -175,7 +175,7 @@ node tests/indicators.test.js
 node tests/theme_test.js        # 五套 × 深淺的對比、沒有寫死的色碼、圖表色票與 CSS 一致
 node tests/drawing_test.js      # 日期與價格範圍的統計文字
 php tests/admin_test.php     # 管理員、產生與停用邀請碼、變更密碼
-php tests/entry_test.php     # 跑馬燈資料（前一交易日、漲跌、股票清單、模擬資料後備）、首頁輸出
+php tests/entry_test.php     # 跑馬燈資料（收盤日、漲跌、股票清單、模擬資料後備、STOCK_DAY_ALL 匯入）、模擬行情以收盤為基準、首頁輸出
 php tests/history_test.php   # 往前載入（快取、分頁、資料起點、補資料佇列）、畫線存取與權限
 cd tests && npm install && cd .. && php tests/worker_test.php   # 用假富果伺服器跑真的 worker（WebSocket、優先順序、上限、金鑰錯誤）
 ```
@@ -194,6 +194,6 @@ cd tests && npm install && cd .. && php tests/worker_test.php   # 用假富果�
 
 ## 授權標示
 
-圖表 [KLineChart](https://klinecharts.com/)（Apache 2.0，`assets/vendor/klinecharts/` 附 LICENSE 與 NOTICE）。行情來自富果 MarketData 與證交所；依富果規範一人一帳號、不轉售或提供給第三人；證交所網站資料只供自己使用。首頁跑馬燈只用證交所 OpenAPI（`openapi.twse.com.tw`，政府資料開放授權）的前一交易日收盤，頁尾標示來源。
+圖表 [KLineChart](https://klinecharts.com/)（Apache 2.0，`assets/vendor/klinecharts/` 附 LICENSE 與 NOTICE）。行情來自富果 MarketData 與證交所；依富果規範一人一帳號、不轉售或提供給第三人；證交所網站資料只供自己使用。首頁跑馬燈只用證交所 OpenAPI（`openapi.twse.com.tw`，政府資料開放授權）的收盤價，頁尾標示來源。
 
 字型 Archivo 900（SIL Open Font License 1.1，`assets/fonts/OFL-Archivo.txt`）。

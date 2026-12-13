@@ -52,14 +52,11 @@ function entry_header(string $page, bool $member): void
 <?php
 }
 
-/** 跑馬燈：前一交易日收盤（資料放在 JSON，entry.js 用 textContent 填進去） */
+/** 跑馬燈：證交所收盤價（資料放在 JSON，entry.js 用 textContent 填進去） */
 function entry_ticker(bool $member): void
 {
     $t = ticker_items();
-    $label = $t['source'] === 'mock' ? '報價跑馬燈，模擬資料（還沒抓到證交所收盤）' : '報價跑馬燈，前一交易日收盤';
-    if ($t['date'] && $t['source'] === 'twse') {
-        $label .= '（' . $t['date'] . '）';
-    }
+    $label = $t['source'] === 'mock' ? '報價跑馬燈，模擬資料（還沒抓到證交所收盤）' : '報價跑馬燈，收盤價（' . $t['date'] . '）';
     $data = ['member' => $member, 'mock' => $t['source'] === 'mock', 'date' => $t['date'], 'items' => $t['items']];
     ?>
 <div class="tk" id="tk" role="region" aria-label="<?= h($label) ?>">
@@ -95,7 +92,7 @@ function entry_footer(bool $footer = true): void
 {
     $v = ENTRY_V;
     if ($footer): ?>
-<footer class="ft"><div class="wrap ft-in"><span class="ft-b">STOCKT</span><span>全部為模擬交易，不會真的下單，也不是投資建議。行情資料來自富果；跑馬燈是證交所前一交易日收盤。</span></div></footer>
+<footer class="ft"><div class="wrap ft-in"><span class="ft-b">STOCKT</span><span>全部為模擬交易，不會真的下單，也不是投資建議。行情資料來自富果；跑馬燈是證交所收盤價。</span></div></footer>
 <?php endif; ?>
 <script src="assets/js/entry.js?v=<?= $v ?>"></script>
 </body>

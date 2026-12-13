@@ -544,21 +544,7 @@ function daily_stock_day_all(): void
             throw new UserError("HTTP $code");
         }
         $parsed = twse_parse_stock_day_all($rows, $today);
-        tx(function (PDO $pdo) use ($parsed) {
-            $dv = $pdo->prepare('INSERT OR REPLACE INTO daily_value (date, symbol, trade_value, close, change) VALUES (?, ?, ?, ?, ?)');
-            $sym = $pdo->prepare("INSERT INTO symbols (symbol, name, market, type, updated_at) VALUES (?, ?, 'TSE', ?, ?)
-                                  ON CONFLICT(symbol) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at");
-            $tracked = $pdo->query("SELECT DISTINCT symbol FROM candles WHERE user_id = 0 AND timeframe = 'D'")->fetchAll(PDO::FETCH_COLUMN);
-            $tracked = array_flip($tracked);
-            $c = $pdo->prepare('INSERT OR REPLACE INTO candles (user_id, symbol, timeframe, ts, open, high, low, close, volume) VALUES (0, ?, \'D\', ?, ?, ?, ?, ?, ?)');
-            foreach ($parsed as $r) {
-                $dv->execute([$r['date'], $r['symbol'], $r['trade_value'], $r['close'], $r['change']]);
-                $sym->execute([$r['symbol'], $r['name'], str_starts_with($r['symbol'], '00') ? 'ETF' : 'EQUITY', now_local()]);
-                if (isset($tracked[$r['symbol']])) {
-                    $c->execute([$r['symbol'], day_ts($r['date']), $r['open'], $r['high'], $r['low'], $r['close'], $r['volume']]);
-                }
-            }
-        });
+        store_stock_day_all($parsed);
         state_set('stock_day_all', $today);
         logmsg('證交所 STOCK_DAY_ALL：' . count($parsed) . ' 檔');
     } catch (Throwable $e) {

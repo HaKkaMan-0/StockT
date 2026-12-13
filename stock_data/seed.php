@@ -5,6 +5,8 @@
 //   php seed.php invite [組數]      再產生邀請碼（預設 1 組，最多 50；--days=天數，預設 30）
 //   php seed.php admin 帳號         把帳號設成管理員；帳號不存在就建立（隨機密碼，只顯示一次）
 //   php seed.php passwd 帳號        忘記密碼：產生新的隨機密碼（只顯示一次）
+//   php seed.php twse               抓證交所全市場收盤（STOCK_DAY_ALL）存進資料庫，給首頁跑馬燈用
+//                                   --twse-json=檔案：連不到證交所時，用瀏覽器存下來的 JSON
 //   php seed.php --demo             另外建立本機開發用的 demo / demo1234（不要在對外的伺服器上用）
 //   php seed.php --reset            刪掉舊資料庫重建（會清掉所有資料）
 //   --yes                           不問問題，全部用預設值（管理員 admin、隨機密碼）
@@ -114,6 +116,34 @@ function print_invites(array $r): void
 $days = (int)$opt('days', 30);
 
 switch ($args[0] ?? '') {
+    case 'twse':
+        // 證交所全市場收盤（首頁跑馬燈用）：線上抓一次，或讀手動存的 JSON（--twse-json=檔案）
+        require_once dirname(__DIR__) . '/htdocs/stock/api/_market.php';
+        $file = (string)$opt('twse-json', '');
+        if ($file !== '') {
+            $raw = @file_get_contents($file);
+            if ($raw === false) {
+                throw new UserError("讀不到 $file");
+            }
+            $rows = json_decode(preg_replace('/^\xEF\xBB\xBF/', '', $raw), true);
+            $from = $file;
+        } else {
+            [$code, $rows] = http_get_json(TWSE_STOCK_DAY_ALL, [], 30);
+            if ($code >= 400) {
+                throw new UserError("證交所回應 HTTP $code");
+            }
+            $from = TWSE_STOCK_DAY_ALL;
+        }
+        if (!is_array($rows) || !array_is_list($rows)) {
+            throw new UserError('不是證交所 STOCK_DAY_ALL 的 JSON 格式（應該是一個陣列）');
+        }
+        $parsed = twse_parse_stock_day_all($rows, date('Y-m-d'));
+        if (count($parsed) < 100) {
+            throw new UserError('證交所資料太少（' . count($parsed) . ' 檔），可能不是完整的 STOCK_DAY_ALL');
+        }
+        $date = store_stock_day_all($parsed);
+        echo "證交所收盤：{$date}，" . count($parsed) . " 檔（來源 $from）\n";
+        exit(0);
     case 'invite':
         print_invites(admin_create_invites(null, (int)($args[1] ?? 1), $days));
         exit(0);

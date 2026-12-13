@@ -708,6 +708,32 @@ function twse_parse_stock_day_all(array $rows, string $fallbackDate): array
     return $out;
 }
 
+/**
+ * STOCK_DAY_ALL 解析後寫進資料庫：daily_value（收盤、成交值、漲跌）、symbols 名稱、已追蹤股票的日 K。
+ * worker 每天抓一次，免安裝版打包時也用這個（seed.php twse）。回傳收盤日期（沒有資料回 null）。
+ */
+function store_stock_day_all(array $parsed): ?string
+{
+    if (!$parsed) {
+        return null;
+    }
+    tx(function (PDO $pdo) use ($parsed) {
+        $dv = $pdo->prepare('INSERT OR REPLACE INTO daily_value (date, symbol, trade_value, close, change) VALUES (?, ?, ?, ?, ?)');
+        $sym = $pdo->prepare("INSERT INTO symbols (symbol, name, market, type, updated_at) VALUES (?, ?, 'TSE', ?, ?)
+                              ON CONFLICT(symbol) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at");
+        $tracked = array_flip($pdo->query("SELECT DISTINCT symbol FROM candles WHERE user_id = 0 AND timeframe = 'D'")->fetchAll(PDO::FETCH_COLUMN));
+        $c = $pdo->prepare("INSERT OR REPLACE INTO candles (user_id, symbol, timeframe, ts, open, high, low, close, volume) VALUES (0, ?, 'D', ?, ?, ?, ?, ?, ?)");
+        foreach ($parsed as $r) {
+            $dv->execute([$r['date'], $r['symbol'], $r['trade_value'], $r['close'], $r['change']]);
+            $sym->execute([$r['symbol'], $r['name'], str_starts_with($r['symbol'], '00') ? 'ETF' : 'EQUITY', now_local()]);
+            if (isset($tracked[$r['symbol']])) {
+                $c->execute([$r['symbol'], day_ts($r['date']), $r['open'], $r['high'], $r['low'], $r['close'], $r['volume']]);
+            }
+        }
+    });
+    return max(array_column($parsed, 'date'));
+}
+
 /** 日 K 的 time：當天 00:00 台北時間 */
 function daily_rows_to_bars(array $rows): array
 {
@@ -737,7 +763,8 @@ function mock_g(string $k): float
 
 function mock_info(string $sym): array
 {
-    return MOCK_STOCKS[$sym] ?? ["模擬{$sym}", 15 + crc32($sym) % 600];
+    [$name, $base] = MOCK_STOCKS[$sym] ?? ["模擬{$sym}", 15 + crc32($sym) % 600];
+    return [symbol_name($sym) ?? $name, $base]; // 名稱優先用 symbols 表（證交所的名稱）
 }
 
 /** MOCK_EPOCH 到 $upto 每個平日的收盤價（date => close） */
@@ -745,22 +772,65 @@ function mock_closes(string $sym, string $upto): array
 {
     static $memo = [];
     if (isset($memo[$sym]) && array_key_last($memo[$sym]) >= $upto) {
-        return $memo[$sym];
+        return array_filter($memo[$sym], fn($d) => $d <= $upto, ARRAY_FILTER_USE_KEY);
     }
+    // 有證交所收盤（daily_value，例如免安裝版打包時放進去的）：模擬走勢在那幾天對上真的收盤，
+    // 之後的模擬價從真的價位接著走；前一天的收盤用漲跌價差回推（模擬的漲跌幅也和證交所一致）
+    $real = mock_real_closes($sym);
+    $end = max($upto, (string)(array_key_last($real) ?? $upto));
     [, $base] = mock_info($sym);
-    $out = [];
+    $raw = [];
     $cum = 0.0;
     $d = new DateTimeImmutable(MOCK_EPOCH, tz());
-    $end = new DateTimeImmutable($upto, tz());
-    while ($d <= $end) {
+    $last = new DateTimeImmutable($end, tz());
+    while ($d <= $last) {
         if (is_weekday($d)) {
             $ds = $d->format('Y-m-d');
             $cum = $cum * 0.99 + 0.016 * mock_g("$sym:d:$ds") + 0.0004;
-            $out[$ds] = round_tick($base * exp($cum), $sym);
+            $raw[$ds] = $base * exp($cum);
         }
         $d = $d->modify('+1 day');
     }
-    return $memo[$sym] = $out;
+    $anchor = null;
+    foreach (array_reverse($real, true) as $ds => $c) {
+        if (isset($raw[$ds])) {
+            $anchor = $ds;
+            break;
+        }
+    }
+    $k = $anchor !== null ? $real[$anchor] / $raw[$anchor] : 1.0;
+    $out = [];
+    foreach ($raw as $ds => $v) {
+        $out[$ds] = $real[$ds] ?? round_tick($v * $k, $sym);
+    }
+    $memo[$sym] = $out;
+    return array_filter($out, fn($d) => $d <= $upto, ARRAY_FILTER_USE_KEY);
+}
+
+/** 證交所收盤（date => close），加上用漲跌價差回推的前一天收盤；沒有就是空陣列 */
+function mock_real_closes(string $sym): array
+{
+    try {
+        $st = db()->prepare('SELECT date, close, change FROM daily_value WHERE symbol = ? AND close IS NOT NULL ORDER BY date');
+        $st->execute([$sym]);
+        $rows = $st->fetchAll();
+    } catch (Throwable $e) {
+        return [];
+    }
+    $out = [];
+    foreach ($rows as $r) {
+        $close = (float)$r['close'];
+        if ($r['change'] !== null) {
+            $prev = (new DateTimeImmutable($r['date'], tz()))->modify('-1 day');
+            while (!is_weekday($prev)) {
+                $prev = $prev->modify('-1 day');
+            }
+            $out[$prev->format('Y-m-d')] ??= round($close - (float)$r['change'], 2);
+        }
+        $out[$r['date']] = $close;
+    }
+    ksort($out);
+    return $out;
 }
 
 /** 目前的交易日與分鐘（0～270，09:00 起算） */

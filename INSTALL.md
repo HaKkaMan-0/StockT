@@ -180,7 +180,7 @@ C:\xampp\php\php.exe C:\xampp\stock_data\seed.php
 | `allow_mock` | `true` | 沒填富果金鑰的人用模擬行情 |
 | `ca_file` | 空 | 富果連線出現憑證錯誤時填 `'C:\\xampp\\apache\\bin\\curl-ca-bundle.crt'`（見第 11 節） |
 | `holidays` | 空 | 國定休市日，例如 `'2027-01-01'`，這些天不收單、不撮合 |
-| `force_market_open` | `false` | `true` = 不管幾點都當作交易時段（晚上展示撮合用）。展示完改回 `false` |
+| `force_market_open` | `false`（免安裝版 `true`） | `true` = 任何時間都當作交易時段，隨時能模擬下單；`false` = 只有台股交易時間能下單 |
 | `invite_days` | `7` | 一般使用者在設定頁產生的邀請碼幾天有效 |
 | `initial_cash` | `1000000` | 新帳號的模擬資金 |
 
