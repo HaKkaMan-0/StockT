@@ -766,7 +766,8 @@ function symbol_search($rawQ): array
                          FROM symbols
                          WHERE symbol LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\'
                          ORDER BY rk, symbol LIMIT " . SYMBOL_SEARCH_LIMIT);
-    $st->execute([$up, $upEsc . '%', $esc . '%', '%' . $upEsc . '%', '%' . $esc . '%']);
+    // 代號只比開頭（代號「包含」不算符合，tech 1.9 只有四級）
+    $st->execute([$up, $upEsc . '%', $esc . '%', $upEsc . '%', '%' . $esc . '%']);
     $names = ['code_exact', 'code_prefix', 'name_prefix', 'name_contains'];
     $items = [];
     foreach ($st->fetchAll() as $r) {

@@ -30,8 +30,9 @@
     if (state.filter) p.set('sectors', state.filter.code);
     else if (state.all) p.set('sectors', 'all');
     if (state.size !== 'prev_value') p.set('size', state.size);
-    const eodControls = state.data && state.data.mode === 'eod' && state.data.mode_reason !== 'untracked';
-    if (eodControls || state.mode === 'eod') {
+    // 盤後專用參數（每板塊、日期）只在「這次要的是盤後」時送：使用者切了盤後，或 auto 而目前是一般盤後（不是盤中篩選未追蹤）
+    const eodControls = state.mode === 'eod' || (!state.mode && state.data && state.data.mode === 'eod' && state.data.mode_reason !== 'untracked');
+    if (eodControls) {
       if (state.top !== null) p.set('top', String(state.top));
       if (state.date) p.set('date', state.date);
     }
@@ -63,6 +64,7 @@
       Store.set('status', d.status);
       emit('data');
     } catch (e) {
+      if (query() !== q || (state.filter ? state.filter.code : null) !== filterAt) { pending = true; return; } // 舊請求的錯誤：不動新條件
       if (state.filter && /找不到這個產業代碼/.test(e.message)) {
         // 帶了不存在的代碼：清掉篩選、立刻再要一次全部追蹤板塊（tech 2.9.1 第 5 點）
         state.filter = null;

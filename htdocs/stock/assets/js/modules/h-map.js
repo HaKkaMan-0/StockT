@@ -119,7 +119,7 @@ Modules.register('h-map', {
         return;
       }
       const W = map.clientWidth, H = map.clientHeight;
-      const key = JSON.stringify([W, H, d.mode, d.size_rule, d.trade_date, d.sectors.map((x) => [x.code, x.share, x.others?.size, x.tiles.map((t) => [t.symbol, t.size])])]);
+      const key = JSON.stringify([W, H, d.mode, d.mode_reason, d.size_rule, d.trade_date, d.sectors.map((x) => [x.code, x.share, x.others?.size, x.tiles.map((t) => [t.symbol, t.size])])]);
       if (key === structKey) {
         // 只換顏色與文字
         d.sectors.forEach((sec) => sec.tiles.forEach((t) => {

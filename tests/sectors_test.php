@@ -66,10 +66,12 @@ check('代號完全相同排第一', [$s['items'][0]['symbol'], $s['items'][0]['
 [$s] = dash_call(fn() => symbol_search('_%'));
 check('LIKE 跳脫 % 與 _：只找到名稱真的含「_%」的', array_column($s['items'], 'symbol'), ['9910']);
 $ins = db()->prepare("INSERT INTO symbols (symbol, name, market, industry_code, type, updated_at) VALUES (?, ?, 'TSE', '00', 'EQUITY', 'x')");
-for ($i = 0; $i < 400; $i++) $ins->execute([sprintf('1%03d3', $i), "測{$i}"]); // 400 檔代號含「3」，但不是 3 開頭
+for ($i = 0; $i < 400; $i++) $ins->execute([sprintf('1%03d3', $i), '測試股']); // 400 檔代號含「3」，但不是 3 開頭、名稱沒有數字
 $ins->execute(['3008', '大立光']);
 [$s] = dash_call(fn() => symbol_search('3'));
 check('符合超過 300 筆時代號開頭仍排在前面（3008）', [$s['items'][0]['symbol'], $s['items'][0]['match']], ['3008', 'code_prefix']);
+check('代號只是「包含」、名稱也不含的（1xxx3 測試股）不列出', array_values(array_filter($s['items'], fn($x) => $x['name'] === '測試股')), []);
+check('列出的每一筆都真的符合（代號開頭或名稱含 3）', array_values(array_filter($s['items'], fn($x) => !str_starts_with($x['symbol'], '3') && !str_contains($x['name'], '3'))), []);
 [, $e] = dash_call(fn() => symbol_search(''));
 check('空字串 400', $e, '請輸入 1～20 個字');
 
