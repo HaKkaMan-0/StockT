@@ -1,0 +1,26 @@
+{"version":1,
+"note":"Josh 2026-12-13 12:37 台北排定；12:39 說先不開發手機版，所以只有 desktop 生效，mobile 保留原樣不實作。heatmap 的 N1 是 Josh 的備註區塊，規格化為 h-search（H7 板塊搜尋），見 reviews/r3-pm-decisions.md。",
+"dashboard":{
+  "grid":{"desktop":{"cols":12,"rowHeight":34,"gap":8}},
+  "desktop":[
+    {"id":"d-summary","x":0,"y":0,"w":12,"h":7},
+    {"id":"d-equity","x":0,"y":7,"w":8,"h":7},
+    {"id":"d-shortcut","x":8,"y":7,"w":4,"h":3},
+    {"id":"d-status","x":8,"y":10,"w":4,"h":4},
+    {"id":"d-positions","x":0,"y":14,"w":8,"h":6},
+    {"id":"d-alloc","x":8,"y":14,"w":4,"h":6},
+    {"id":"d-sectors","x":0,"y":20,"w":8,"h":9},
+    {"id":"d-watch","x":8,"y":20,"w":4,"h":9}
+  ]},
+"heatmap":{
+  "grid":{"desktop":{"cols":12,"rowHeight":34,"gap":8}},
+  "desktop":[
+    {"id":"N1","x":0,"y":0,"w":12,"h":2},
+    {"id":"h-toolbar","x":0,"y":2,"w":6,"h":3},
+    {"id":"h-status","x":6,"y":2,"w":6,"h":3},
+    {"id":"h-map","x":0,"y":5,"w":9,"h":17},
+    {"id":"h-detail","x":9,"y":5,"w":3,"h":8},
+    {"id":"h-sectors","x":9,"y":13,"w":3,"h":10},
+    {"id":"h-legend","x":0,"y":22,"w":9,"h":1}
+  ]},
+"notes":[{"id":"N1","page":"heatmap","text":"板塊搜尋，按下確認後，熱力圖只會顯示該板塊裡的對應股票"}]}

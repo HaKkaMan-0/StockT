@@ -1,0 +1,2323 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>StockT 儀表板與熱力圖版面</title>
+<meta name="claude:search" content="這是台股模擬下單網站 StockT 登入後的儀表板與板塊熱力圖版面編輯器。可以拖拉每個元素的位置與大小、刪除再加回、新增空白區塊寫備註，切換五套配色與深淺（手機版暫不開發，只排桌機），最後匯出或貼回版面 JSON。類似儀表板版面編輯器，方塊裡放的是示意資料。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* StockT 配色方案 v2（美術總監 2026-12-12）
+   五套配色 × 深淺兩組。<html data-scheme="gold|night|sea|paper|neon" data-theme="dark|light">
+   沒有 data-scheme 時用墨金（預設）。每一組都定義完整的色彩變數，彼此不會漏色。
+   對比全部實算：主要、次要文字 ≥ 7:1；第三層文字、漲跌、警示、強調色文字 ≥ 4.5:1；
+   買賣按鈕白字、主色帶上的字、強調色底上的字 ≥ 4.5:1。紅漲綠跌，漲跌一律帶 ▲▼ 或 ＋−。 */
+:root{
+ --font-ui:Inter,"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+ --font-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+ --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;
+ --r-panel:8px;--r-ctl:6px;--r-tag:4px}
+/* 墨金（預設） */
+:root,:root[data-scheme=gold]{color-scheme:dark;
+ --bg:#150f07;--panel:#21180c;--panel-2:#2e2212;--line:#56442a;--line-2:#716048;
+ --text:#fff6e6;--text-2:#dccbaa;--text-3:#b6a282;
+ --up:#ff5d4f;--down:#2fd47c;--flat:var(--text-2);--up-bg:rgba(255,93,79,0.14);--down-bg:rgba(47,212,124,0.14);
+ --buy:#c4261f;--sell:#0b7543;
+ --accent:#e8b44c;--accent-strong:#e8b44c;--accent-text:#1a1206;--accent-bg:rgba(232,180,76,0.16);
+ --band:#e8b44c;--band-text:#1a1206;--band-text-2:#473615;
+ --warn:#ffc46b;--info:#5cc8ff;--danger:#ff8f52;
+ --s1:#e8b44c;--s2:#7cc4f2;--s3:#f08fb8;--s4:#e6dcc8;
+ --shadow:0 14px 34px rgba(0,0,0,.5);--scrim:rgba(0,0,0,.62);--frame:#0e0a05}
+:root[data-theme=light],:root[data-scheme=gold][data-theme=light]{color-scheme:light;
+ --bg:#ecd8ac;--panel:#fffaef;--panel-2:#f6ebd2;--line:#d8c39a;--line-2:#baa783;
+ --text:#1a1308;--text-2:#4a3c24;--text-3:#64543a;
+ --up:#bf1b20;--down:#006b3a;--flat:var(--text-2);--up-bg:rgba(191,27,32,0.1);--down-bg:rgba(0,107,58,0.1);
+ --buy:#c4261f;--sell:#0b7543;
+ --accent:#8a5800;--accent-strong:#8a5800;--accent-text:#ffffff;--accent-bg:rgba(138,88,0,0.1);
+ --band:#e8b44c;--band-text:#1a1208;--band-text-2:#473617;
+ --warn:#946000;--info:#0a68a3;--danger:#b34500;
+ --s1:#8a5800;--s2:#1b6596;--s3:#a8306a;--s4:#4a3c24;
+ --shadow:0 14px 34px rgba(26,19,8,0.16);--scrim:rgba(26,19,8,0.45);--frame:#dfcca2}
+/* 夜幕藍 */
+:root[data-scheme=night]{color-scheme:dark;
+ --bg:#08101e;--panel:#0f1b31;--panel-2:#17274a;--line:#2c4270;--line-2:#4c5f87;
+ --text:#f3f7ff;--text-2:#b9c8e4;--text-3:#93a6c8;
+ --up:#ff5c5c;--down:#1fd47f;--flat:var(--text-2);--up-bg:rgba(255,92,92,0.14);--down-bg:rgba(31,212,127,0.14);
+ --buy:#cc2b2b;--sell:#0b7a48;
+ --accent:#4c94ff;--accent-strong:#4c94ff;--accent-text:#06101f;--accent-bg:rgba(76,148,255,0.16);
+ --band:#1f56c8;--band-text:#ffffff;--band-text-2:#cedaf3;
+ --warn:#ffc14d;--info:#5cc8ff;--danger:#ff8f52;
+ --s1:#ffc14d;--s2:#6fd0ff;--s3:#c39bff;--s4:#e2e8f2;
+ --shadow:0 14px 34px rgba(0,0,0,.5);--scrim:rgba(0,0,0,.62);--frame:#050a14}
+:root[data-scheme=night][data-theme=light]{color-scheme:light;
+ --bg:#e4ecf9;--panel:#ffffff;--panel-2:#eaf1fc;--line:#b2c6e6;--line-2:#97aac7;
+ --text:#0a1426;--text-2:#34445f;--text-3:#4f607b;
+ --up:#cf1d29;--down:#00773f;--flat:var(--text-2);--up-bg:rgba(207,29,41,0.1);--down-bg:rgba(0,119,63,0.1);
+ --buy:#cc2b2b;--sell:#0b7a48;
+ --accent:#1a59d4;--accent-strong:#1a59d4;--accent-text:#ffffff;--accent-bg:rgba(26,89,212,0.1);
+ --band:#1a59d4;--band-text:#ffffff;--band-text-2:#ffffff;
+ --warn:#8a5a00;--info:#0a68a3;--danger:#b34500;
+ --s1:#9a6200;--s2:#0b6aa6;--s3:#6a3cd4;--s4:#3b465a;
+ --shadow:0 14px 34px rgba(10,20,38,0.16);--scrim:rgba(10,20,38,0.45);--frame:#d7dfec}
+/* 深海 */
+:root[data-scheme=sea]{color-scheme:dark;
+ --bg:#032430;--panel:#063343;--panel-2:#0a4256;--line:#1d6680;--line-2:#3e7e94;
+ --text:#e9fbff;--text-2:#ace0ec;--text-3:#86c2d1;
+ --up:#ff8a8a;--down:#3ee88f;--flat:var(--text-2);--up-bg:rgba(255,138,138,0.14);--down-bg:rgba(62,232,143,0.14);
+ --buy:#c52a2a;--sell:#08784a;
+ --accent:#2ec4ff;--accent-strong:#2ec4ff;--accent-text:#032430;--accent-bg:rgba(46,196,255,0.16);
+ --band:#0b6a8a;--band-text:#ffffff;--band-text-2:#ffffff;
+ --warn:#ffc65a;--info:#5cc8ff;--danger:#ff8f52;
+ --s1:#ffc65a;--s2:#2ec4ff;--s3:#f28fd6;--s4:#d7eef4;
+ --shadow:0 14px 34px rgba(0,0,0,.5);--scrim:rgba(0,0,0,.62);--frame:#02171f}
+:root[data-scheme=sea][data-theme=light]{color-scheme:light;
+ --bg:#bfe5e6;--panel:#ffffff;--panel-2:#e6f4f7;--line:#a8d2dc;--line-2:#8eb6c0;
+ --text:#03222c;--text-2:#24525e;--text-3:#3e6772;
+ --up:#c81f2b;--down:#007248;--flat:var(--text-2);--up-bg:rgba(200,31,43,0.1);--down-bg:rgba(0,114,72,0.1);
+ --buy:#c52a2a;--sell:#08784a;
+ --accent:#00688f;--accent-strong:#00688f;--accent-text:#ffffff;--accent-bg:rgba(0,104,143,0.1);
+ --band:#06506a;--band-text:#ffffff;--band-text-2:#c8d8de;
+ --warn:#8a5c00;--info:#0a68a3;--danger:#b34500;
+ --s1:#946100;--s2:#00688f;--s3:#9e2f86;--s4:#2f4f57;
+ --shadow:0 14px 34px rgba(3,34,44,0.16);--scrim:rgba(3,34,44,0.45);--frame:#b4d9db}
+/* 紙本財經 */
+:root[data-scheme=paper]{color-scheme:dark;
+ --bg:#272725;--panel:#323230;--panel-2:#3c3c39;--line:#605f58;--line-2:#797871;
+ --text:#fbfaf5;--text-2:#d2d0c7;--text-3:#bdbbb1;
+ --up:#ff8a82;--down:#3ccc86;--flat:var(--text-2);--up-bg:rgba(255,138,130,0.14);--down-bg:rgba(60,204,134,0.14);
+ --buy:#b8222a;--sell:#0b6e43;
+ --accent:#8fb4ff;--accent-strong:#8fb4ff;--accent-text:#111214;--accent-bg:rgba(143,180,255,0.16);
+ --band:#f1eee4;--band-text:#141412;--band-text-2:#454440;
+ --warn:#f2b84f;--info:#5cc8ff;--danger:#ff8f52;
+ --s1:#f2b84f;--s2:#93b6ff;--s3:#e39bd8;--s4:#f1eee4;
+ --shadow:0 14px 34px rgba(0,0,0,.5);--scrim:rgba(0,0,0,.62);--frame:#191918}
+:root[data-scheme=paper][data-theme=light]{color-scheme:light;
+ --bg:#f1ede2;--panel:#ffffff;--panel-2:#f7f4ec;--line:#c8c1ac;--line-2:#aaa492;
+ --text:#0c0c0b;--text-2:#3a3732;--text-3:#55514a;
+ --up:#c8102e;--down:#006b3f;--flat:var(--text-2);--up-bg:rgba(200,16,46,0.1);--down-bg:rgba(0,107,63,0.1);
+ --buy:#c8102e;--sell:#006b3f;
+ --accent:#14317f;--accent-strong:#14317f;--accent-text:#ffffff;--accent-bg:rgba(20,49,127,0.1);
+ --band:#0c0c0b;--band-text:#ffffff;--band-text-2:#cacac9;
+ --warn:#8a5a00;--info:#0a68a3;--danger:#b34500;
+ --s1:#a06400;--s2:#14317f;--s3:#8e2f86;--s4:#3a3732;
+ --shadow:0 14px 34px rgba(12,12,11,0.16);--scrim:rgba(12,12,11,0.45);--frame:#e3e0d5}
+/* 霓虹夜市 */
+:root[data-scheme=neon]{color-scheme:dark;
+ --bg:#13072b;--panel:#1d0f40;--panel-2:#291856;--line:#4a3392;--line-2:#6651a3;
+ --text:#f6f1ff;--text-2:#cdbff2;--text-3:#a998d6;
+ --up:#ff4f72;--down:#2bec9e;--flat:var(--text-2);--up-bg:rgba(255,79,114,0.14);--down-bg:rgba(43,236,158,0.14);
+ --buy:#c81e45;--sell:#08784c;
+ --accent:#b98cff;--accent-strong:#b98cff;--accent-text:#13072b;--accent-bg:rgba(185,140,255,0.16);
+ --band:#6c2bf0;--band-text:#ffffff;--band-text-2:#ffffff;
+ --warn:#ffc04d;--info:#5cc8ff;--danger:#ff8f52;
+ --s1:#ffc04d;--s2:#4fd6ff;--s3:#ff8fe1;--s4:#e5dcff;
+ --shadow:0 14px 34px rgba(0,0,0,.5);--scrim:rgba(0,0,0,.62);--frame:#0c051c}
+:root[data-scheme=neon][data-theme=light]{color-scheme:light;
+ --bg:#e6dcfb;--panel:#ffffff;--panel-2:#f2edfe;--line:#cbbcf0;--line-2:#aea0d2;
+ --text:#140a33;--text-2:#3e3266;--text-3:#564a80;
+ --up:#cc1236;--down:#00774a;--flat:var(--text-2);--up-bg:rgba(204,18,54,0.1);--down-bg:rgba(0,119,74,0.1);
+ --buy:#c81e45;--sell:#08784c;
+ --accent:#5a22d6;--accent-strong:#5a22d6;--accent-text:#ffffff;--accent-bg:rgba(90,34,214,0.1);
+ --band:#5a22d6;--band-text:#ffffff;--band-text-2:#dbcef6;
+ --warn:#8f5800;--info:#0a68a3;--danger:#b34500;
+ --s1:#9a5f00;--s2:#0a6c9a;--s3:#5a22d6;--s4:#3e3266;
+ --shadow:0 14px 34px rgba(20,10,51,0.16);--scrim:rgba(20,10,51,0.45);--frame:#d9cfef}
+
+
+/* ===== 編輯器與示意畫面（顏色一律吃上面方案變數） ===== */
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--text)}
+body{font:14px/1.45 var(--font-ui);overflow-x:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num,.t{font-variant-numeric:tabular-nums}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--flat)}
+.mu{color:var(--text-2)}.m3{color:var(--text-3)}.warn{color:var(--warn)}.dng{color:var(--danger)}
+.sm{font-size:12px}.blk{display:block}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+/* 上方工具列 */
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px max(12px,2vw);border-bottom:1px solid var(--line);background:var(--panel)}
+.top h1{font-size:18px;line-height:1.25;margin:0 auto 0 0;font-weight:700;flex:1 1 220px}
+.top h1 small{display:block;font-size:12px;font-weight:400;color:var(--text-2)}
+.tg{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.tg>.lb{font-size:12px;color:var(--text-2)}
+.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:8px;overflow:hidden;background:var(--panel)}
+.seg button{background:none;border:0;padding:0 12px;height:36px;cursor:pointer;color:var(--text-2);white-space:nowrap}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true],.seg button[aria-selected=true]{background:var(--accent-strong);color:var(--accent-text);font-weight:600}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--line-2);background:var(--panel-2);color:var(--text);cursor:pointer;white-space:nowrap;text-decoration:none;font-size:14px}
+.btn:hover{border-color:var(--text-2)}
+.btn.pri{background:var(--accent-strong);border-color:var(--accent-strong);color:var(--accent-text);font-weight:600}
+.btn:disabled{opacity:.45;cursor:default}
+.btn[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+select.btn{padding:0 6px 0 10px;max-width:100%}
+.confirm{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px max(12px,2vw) 0;padding:10px 12px;border:1px solid var(--line-2);border-left:3px solid var(--warn);border-radius:8px;background:var(--panel)}
+.confirm[hidden]{display:none}
+.confirm p{margin:0;flex:1 1 260px}
+/* 主區：元件庫＋畫布 */
+.main{display:grid;grid-template-columns:250px minmax(0,1fr);align-items:start}
+.lib{border-right:1px solid var(--line);background:var(--panel);position:sticky;top:0;max-height:100vh;overflow:auto}
+.lib-t{display:none}
+.lib-b{padding:12px}
+.lib h2{font-size:13px;color:var(--text-2);font-weight:600;margin:14px 0 6px}
+.lib h2:first-child{margin-top:0}
+.lib .cnt{font-size:12px;color:var(--text-3);margin:0 0 8px}
+.card{display:flex;align-items:center;gap:8px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2);margin-bottom:6px;user-select:none}
+.card .gr{flex:none;width:14px;align-self:stretch;touch-action:none;cursor:grab;background:radial-gradient(circle,var(--text-3) 1.3px,transparent 1.7px) 0 0/6px 6px;border-radius:3px}
+.card .tx{flex:1}
+.card b{display:block;font-weight:600;font-size:13px}
+.card .tx span{display:block;font-size:12px;color:var(--text-2);line-height:1.3}
+.card .no{flex:none}
+.card.on{background:none;border-style:dashed;cursor:pointer}
+.card.on .gr{visibility:hidden}
+.card.off{cursor:grab}
+.card .here{flex:none;font-size:12px;color:var(--text-3);padding:0 2px}
+.card .acts{display:flex;gap:4px;flex:none}
+.mini{height:28px;padding:0 8px;border-radius:6px;border:1px solid var(--line-2);background:var(--panel);color:var(--text);cursor:pointer;font-size:12px;white-space:nowrap}
+.mini:hover{border-color:var(--accent)}
+.mini.dg{color:var(--danger)}
+.no{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:20px;padding:0 5px;border-radius:4px;background:var(--text);color:var(--panel);font:700 12px/1 var(--font-ui)}
+.lib .addn{width:100%;margin-top:4px}
+.stage{padding:12px max(12px,2vw) 24px}
+.hint{color:var(--text-2);font-size:13px;margin:0 0 10px;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center}
+.hint .demo{color:var(--text-3);font-size:12px}
+.hint label{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.hint label[hidden]{display:none}
+.hint select{height:32px;border-radius:6px;border:1px solid var(--line-2);background:var(--panel-2);padding:0 6px;max-width:100%}
+.wrap{overflow-x:auto;padding-bottom:6px}
+.frame{min-width:960px}
+.frame.mob{min-width:0;width:max-content;margin:0 auto;padding:12px;border:1px solid var(--line-2);border-radius:28px;background:var(--frame)}
+.frame.mob .grid,.frame.mob .topbar{width:390px}
+.grid{position:relative;margin-top:8px}
+.grid.drag{background:repeating-linear-gradient(90deg,var(--accent-bg) 0 calc(var(--cu) - 8px),transparent 0 var(--cu))}
+/* 示意頁首（art-spec 6，沿用 schemes-ui.css 的 .topbar） */
+.topbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:6px 10px;border-radius:var(--r-panel);background:var(--band);color:var(--band-text)}
+.topbar .brand{font-weight:800;font-size:16px;color:var(--band-text);white-space:nowrap}
+.topbar .brand .muted{font-weight:400;font-size:12px;margin-left:6px;color:var(--band-text-2)}
+.topbar .user{margin-left:auto;display:flex;align-items:center;gap:6px}
+.topbar .btn{height:30px;font-size:13px;background:var(--panel);color:var(--text);border-color:transparent}
+.topbar .btn:hover{border-color:var(--text-2)}
+.topbar .ds,.topbar .status>*{background:var(--panel)}
+.topnav{display:flex;gap:2px;align-items:center}
+.topnav a{display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:var(--r-ctl);font-size:14px;font-weight:500;color:var(--band-text);text-decoration:none}
+.topnav a:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:6px}
+.topnav a[aria-current=page]{background:var(--panel);color:var(--text);font-weight:600}
+.topnav a:focus-visible{outline:2px solid var(--band-text);outline-offset:2px}
+.frame.mob .topbar .brand .muted{display:none}
+.frame.mob .topnav{order:10;flex-basis:100%;display:grid;grid-template-columns:repeat(4,1fr)}
+.frame.mob .topnav a{height:40px;justify-content:center}
+.feed-down{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:8px 12px;margin:8px 0 0;border:1px solid var(--line-2);border-left:3px solid var(--danger);border-radius:var(--r-ctl);background:var(--panel-2);font-size:13px}
+.feed-down b{color:var(--danger);font-weight:600}
+.feed-down[hidden]{display:none}
+/* 方塊（元素） */
+.w{position:absolute;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-panel);overflow:hidden;transition:left .16s,top .16s,width .16s,height .16s}
+.w.act{transition:none;z-index:5;box-shadow:var(--shadow);border-color:var(--accent)}
+.w.flash{animation:fl 1.4s}
+@keyframes fl{0%,60%{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg)}}
+.wh{flex:none;display:flex;align-items:center;gap:6px;height:31px;padding:0 2px 0 8px;border-bottom:1px solid var(--line);background:var(--panel-2);cursor:grab;touch-action:none;user-select:none;container-type:inline-size;overflow:hidden}
+.w.act .wh{cursor:grabbing}
+.wh>b{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+.wh .nh{font-size:11px;color:var(--text-3);white-space:nowrap}
+.wh .hx{display:flex;align-items:center;gap:6px;margin-left:auto;flex:0 1 auto;overflow:hidden}
+.wh .pos{font-size:12px;color:var(--text-3);white-space:nowrap;flex:none}
+.wh .x{flex:none;width:28px;height:28px;border:0;background:none;color:var(--text-2);cursor:pointer;border-radius:6px;font-size:17px;line-height:1}
+.wh .x:hover{background:var(--line-2);color:var(--text)}
+@container (max-width:430px){.wh .pos{display:none}}
+@container (max-width:300px){.wh .nh{display:none}}
+.w.nohead .wh{background:var(--accent-bg);border-bottom-style:dashed}
+.wb{flex:1;position:relative;overflow:hidden;padding:8px 10px;font-size:13px}
+.wb.nh{padding:3px 6px}
+.wb.map{padding:5px}
+.wb.note{display:flex;flex-direction:column;gap:6px}
+.wb.note textarea{flex:1;width:100%;min-height:40px;border:1px dashed var(--line-2);border-radius:6px;background:var(--panel-2);padding:6px 8px;font-size:14px;resize:none}
+.wb.note p{margin:0;font-size:12px;color:var(--text-3)}
+.rz{position:absolute;right:0;bottom:0;width:22px;height:22px;cursor:nwse-resize;touch-action:none;z-index:4;background:linear-gradient(135deg,transparent 52%,var(--text-2) 52% 58%,transparent 58% 70%,var(--text-2) 70% 76%,transparent 76%)}
+.ph{position:absolute;border:2px dashed var(--accent);border-radius:var(--r-panel);background:var(--accent-bg);pointer-events:none;display:none;z-index:1}
+.ghost{position:fixed;z-index:50;pointer-events:none;padding:8px 14px;border-radius:8px;background:var(--accent-strong);color:var(--accent-text);font-weight:600;transform:translate(-50%,-60%)}
+.empty{text-align:center;color:var(--text-3);font-size:13px;margin:16px 6px}
+.grid>.empty{position:absolute;inset:40px 20px auto}
+/* 預覽：拿掉編輯把手，無標題列元素不顯示標題列 */
+body.preview .w .pos,body.preview .w .x,body.preview .rz,body.preview .w .wh .no,body.preview .w .nh{display:none}
+body.preview .w.nohead .wh{display:none}
+body.preview .wh{cursor:default}
+/* 共用元件 */
+.lk{color:var(--accent);text-decoration:none;font-size:13px;white-space:nowrap;display:inline-flex;align-items:center;min-height:24px;padding:0 2px}
+.lk:hover{text-decoration:underline}
+.ib{flex:none;width:24px;height:24px;border:0;border-radius:12px;background:none;color:var(--text-2);cursor:pointer;font-size:14px;line-height:1;padding:0}
+.ib:hover,.ib[aria-expanded=true]{background:var(--line);color:var(--text)}
+.chips{display:flex;gap:4px;flex-wrap:wrap}
+.chips.nowrap{flex-wrap:nowrap}
+.chips button{height:24px;padding:0 8px;border-radius:var(--r-ctl);border:1px solid var(--line-2);background:var(--panel);color:var(--text-2);cursor:pointer;font-size:12px;white-space:nowrap}
+.chips.lg button{height:40px;padding:0 12px;font-size:14px}
+.chips button[aria-pressed=true]{background:var(--text);color:var(--panel);border-color:var(--text);font-weight:600}
+.chips button:disabled{opacity:.45;cursor:default}
+.crow{margin:-2px 0 6px}
+.st{display:inline-block;padding:1px 6px;border-radius:var(--r-tag);font-size:12px;background:var(--line);color:var(--text);white-space:nowrap}
+.st.ok{background:var(--line);color:var(--text)}
+.st.pt{background:color-mix(in srgb,var(--info) 14%,transparent);color:var(--info)}
+.st.wt{background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn)}
+.st.cl{background:var(--line);color:var(--text)}
+.ds{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:var(--r-tag);font-size:12px;font-weight:500;white-space:nowrap;background:var(--panel);box-shadow:inset 0 0 0 1px currentColor}
+.ds::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.ds.mock{color:var(--info)}.ds.stale{color:var(--warn)}
+.t{width:100%;border-collapse:collapse;font-size:13px}
+.t th{font-weight:500;font-size:12px;color:var(--text-2);text-align:right;padding:0 6px;height:24px;border-bottom:1px solid var(--line-2);white-space:nowrap}
+.t td{text-align:right;height:28px;padding:0 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+.t.tall td{height:40px}
+.t td.two{line-height:1.15;height:36px}
+.t td.two small{display:block;font-size:12px}
+.t tbody tr:hover td{background:var(--panel-2)}
+.t th:first-child,.t td:first-child{text-align:left}
+.t tr.more td{border:0;text-align:left}
+.t .rl{color:inherit;text-decoration:none;display:block;padding:2px 0}
+.t .rl:hover b{text-decoration:underline}
+.t small.blk{font-size:12px;line-height:1.1}
+.warn.sm{font-size:12px}
+.foot{margin:6px 0 0;font-size:12px;color:var(--text-3)}
+/* d-summary */
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:0}
+.kpi{padding:0 10px}.kpi:first-child{padding-left:0}
+.kpi+.kpi{border-left:1px solid var(--line)}
+.kpi dt{font-size:12px;font-weight:500;color:var(--text-2);display:flex;align-items:center;gap:2px;height:24px}
+.kpi dd{margin:0;font-weight:600;font-size:18px;line-height:1.25;white-space:nowrap}
+.kpi dd.big{font-size:24px;font-weight:700;color:var(--text)}
+.kpi dd small{display:block;font-size:13px;font-weight:500}
+.dd5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:10px 0 0;padding-top:8px;border-top:1px solid var(--line)}
+.dd5 div{padding:0 10px}.dd5 div:first-child{padding-left:0}
+.dd5 dt,.dd2 dt{font-size:12px;color:var(--text-2)}
+.dd5 dd,.dd2 dd{margin:0;font-size:13px;font-weight:500;white-space:nowrap}
+.sm1{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.sm1 .r{text-align:right}
+.sm1 .lab{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:2px;justify-content:inherit}
+.sm1 .r .lab{justify-content:flex-end}
+.big{font-size:24px;font-weight:700;line-height:1.2}
+.mid{font-size:18px;font-weight:600;line-height:1.25}
+.mid small{font-size:13px;font-weight:500}
+.sm2{text-align:right;font-size:13px;font-weight:500;margin:2px 0 6px}
+.dd2{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;margin:0;padding-top:6px;border-top:1px solid var(--line)}
+.dd2 div{display:flex;justify-content:space-between;gap:6px;height:24px;align-items:center}
+/* d-equity */
+.eqh{font-size:12px;height:18px;white-space:nowrap;overflow:hidden}
+svg.eq{display:block;touch-action:pan-y}
+svg text{font:11px var(--font-ui)}
+svg .ax{fill:var(--text-2)}svg .ax2{fill:var(--text-2)}
+svg .gl{stroke:var(--line);stroke-dasharray:2 4}
+svg .bl{stroke:var(--text-3);stroke-dasharray:3 3}
+svg .fu{fill:var(--up-bg)}svg .fd{fill:var(--down-bg)}
+svg .lu{fill:none;stroke:var(--up);stroke-width:1.5}svg .ld{fill:none;stroke:var(--down);stroke-width:1.5}
+svg .pt.up{fill:var(--up)}svg .pt.down{fill:var(--down)}
+svg .pt.hol{fill:var(--panel);stroke-width:1.5}svg .pt.hol.up{stroke:var(--up)}svg .pt.hol.down{stroke:var(--down)}
+svg .lbg{fill:var(--panel)}
+svg .lv{font-weight:600;font-size:12px}svg .lv.up{fill:var(--up)}svg .lv.down{fill:var(--down)}
+svg .xh{stroke:var(--text-3);stroke-dasharray:3 3}
+/* d-alloc */
+.albar{display:flex;gap:2px;height:16px;border-radius:4px;overflow:hidden;margin:2px 0 8px}
+.albar i{display:block;min-width:2px}
+.s1{background:var(--s1)}.s2{background:var(--s2)}.s3{background:var(--s3)}.s4{background:var(--s4)}.so{background:var(--text-3)}
+.al-cash{background:var(--panel-2) repeating-linear-gradient(135deg,var(--text-3) 0 1px,transparent 1px 5px);box-shadow:inset 0 0 0 1px var(--text-3)}
+.alg{list-style:none;margin:0;padding:0}
+.alg li{display:flex;align-items:center;gap:8px;height:24px}
+.alg li:hover{background:var(--panel-2)}
+.alg li>i{flex:none;width:10px;height:10px;border-radius:2px}
+.alg .n{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.alg .p{width:4.2em;text-align:right}.alg .v{width:6.2em;text-align:right}
+/* d-sectors（art-spec 1-7 v4：等距展開，每個板塊一欄，欄寬一樣） */
+.dsg{display:grid;column-gap:8px;row-gap:8px;align-content:start}
+.dsx{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dsl{flex:none;display:flex;flex-direction:column;justify-content:center;height:40px;padding:0 4px;border-radius:3px;color:var(--text);text-decoration:none;line-height:1.25;overflow:hidden;white-space:nowrap}
+.dsl b{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.dsl .num{font-size:12px;overflow:hidden}
+.dsl:hover b{text-decoration:underline}
+.dsl:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.hm-tile.dsk{position:relative;flex:none;display:flex;align-items:center;gap:6px;height:var(--th);padding:0 5px;border-radius:2px;font-size:12px}
+.hm-tile.dsk.f13{font-size:13px}
+.hm-tile.dsk.hm-ul,.hm-tile.dsk.hm-dl{padding:0 3px}
+.hm-tile.dsk .c{flex:none}.hm-tile.dsk .nm{flex:1 1 auto;min-width:0;font-weight:400}.hm-tile.dsk .p{flex:none;margin-left:auto}
+/* d-status */
+.dst{display:flex;flex-direction:column;gap:4px}
+.dst>div{display:flex;align-items:center;gap:6px;height:20px;white-space:nowrap;overflow:hidden}
+.dst>.l1 .ell{min-width:0;flex:0 1 auto}
+/* art-spec 1-8（T2-A2）：第 2 行最多 2 行，再長用 … 截斷，title 放全文 */
+.dst>.l2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;height:auto;max-height:40px;line-height:20px;white-space:normal}
+.dst>.l2 .ds{vertical-align:-4px;margin-right:2px}
+.ell{overflow:hidden;text-overflow:ellipsis}
+.qbar{display:inline-block;width:60px;height:6px;border-radius:3px;background:var(--line);overflow:hidden;vertical-align:middle}
+.qbar i{display:block;height:100%;background:var(--text-2)}
+.qbar.hi i{background:var(--warn)}
+/* d-shortcut */
+.sc{display:flex;gap:6px}
+.scq{flex:1;height:36px;border-radius:var(--r-ctl);border:1px solid var(--line-2);background:var(--panel-2);padding:0 10px;font-size:14px}
+.sc .btn{height:36px}
+.sc.tall .scq,.sc.tall .btn{height:40px}
+.sc.tall .scq{font-size:16px}
+.rec{display:flex;flex-wrap:wrap;gap:4px;height:28px;overflow:hidden;align-items:center;margin-top:4px;font-size:12px}
+.rec.tall{height:40px;margin-top:6px}
+.chip-s{height:24px;padding:0 8px;border-radius:var(--r-ctl);border:1px solid var(--line-2);background:var(--panel);cursor:pointer;font-size:12px;font-variant-numeric:tabular-nums}
+.rec.tall .chip-s{height:40px;padding:0 12px;font-size:14px}
+.sugg{position:fixed;z-index:40;margin:0;padding:4px 0;list-style:none;background:var(--panel);border:1px solid var(--line-2);border-radius:8px;box-shadow:var(--shadow);min-width:220px}
+.sugg[hidden]{display:none}
+.sugg li{display:flex;gap:8px;align-items:center;height:32px;padding:0 10px;cursor:pointer}
+.sugg li[aria-selected=true],.sugg li:hover{background:var(--panel-2)}
+.sugg li.none{color:var(--text-3);cursor:default}
+/* 熱力圖方塊（art-spec 3.6，原樣） */
+.hm-tile{--hm-hue:var(--buy);--hm-p:0%;--hm-a:0;--hm-shade:var(--bg);
+ position:absolute;display:block;overflow:hidden;box-sizing:border-box;padding:4px 5px;isolation:isolate;
+ background:color-mix(in srgb,var(--hm-hue) var(--hm-p),var(--panel-2));color:var(--text);text-decoration:none;line-height:1.2}
+:root[data-theme=light] .hm-tile{--hm-shade:var(--panel)}
+.hm-d1,.hm-d2,.hm-d3,.hm-d4,.hm-d5,.hm-dl{--hm-hue:var(--sell)}
+.hm-u1,.hm-d1{--hm-p:24%;--hm-a:.24}.hm-u2,.hm-d2{--hm-p:40%;--hm-a:.40}.hm-u3,.hm-d3{--hm-p:56%;--hm-a:.56}
+.hm-u4,.hm-d4{--hm-p:72%;--hm-a:.72}.hm-u5,.hm-d5{--hm-p:86%;--hm-a:.86}
+:root[data-theme=light] :is(.hm-u1,.hm-d1){--hm-p:12%;--hm-a:.12}
+:root[data-theme=light] :is(.hm-u2,.hm-d2){--hm-p:24%;--hm-a:.24}
+:root[data-theme=light] :is(.hm-u3,.hm-d3){--hm-p:36%;--hm-a:.36}
+:root[data-theme=light] :is(.hm-u4,.hm-d4){--hm-p:48%;--hm-a:.48}
+:root[data-theme=light] :is(.hm-u5,.hm-d5){--hm-p:60%;--hm-a:.60}
+.hm-ul{background:var(--buy)}.hm-dl{background:var(--sell)}
+.hm-ul,.hm-dl{border:2px solid currentColor;padding:2px 3px}
+:root[data-theme=light] :is(.hm-ul,.hm-dl){color:var(--panel);--hm-shade:var(--text)}
+.hm-flat{background:var(--panel-2);color:var(--text-2)}
+.hm-na{background:var(--panel-2);color:var(--text-3);box-shadow:inset 0 0 0 1px var(--text-3)}
+.hm-stale::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.6;
+ background:repeating-linear-gradient(135deg,var(--hm-shade) 0 3px,transparent 3px 8px)}
+.hm-clock{position:absolute;top:3px;right:3px;width:10px;height:10px}
+.hm-clock svg{display:block;width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1.4}
+.hm-tile .c{font-weight:600}.hm-tile .p{font-weight:500;font-variant-numeric:tabular-nums}
+.hm-tile .c,.hm-tile .nm,.hm-tile .p{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm-tile .c,.hm-tile .p{text-overflow:clip}
+.hm-tile:hover{z-index:2;box-shadow:0 0 0 1px var(--panel),0 0 0 2px var(--text)}
+.hm-tile:focus-visible,.hm-tile[aria-current=true]{z-index:3;outline:none;box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--accent),0 0 0 5px var(--panel)}
+.hm-na:focus-visible,.hm-na[aria-current=true]{box-shadow:inset 0 0 0 1px var(--text-3),0 0 0 2px var(--panel),0 0 0 4px var(--accent),0 0 0 5px var(--panel)}
+.hm-map{touch-action:manipulation}
+@media(prefers-reduced-motion:no-preference){.hm-tile{transition:background-color .3s}}
+@supports not (background:color-mix(in srgb,red 50%,blue)){
+ .hm-tile{background:var(--panel-2)}
+ .hm-tile::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--hm-hue);opacity:var(--hm-a)}
+ .hm-ul{background:var(--buy)}.hm-dl{background:var(--sell)}
+ .hm-ul::before,.hm-dl::before,.hm-flat::before,.hm-na::before{display:none}
+ .st.pt{background:var(--line)}.st.wt{background:var(--line)}}
+.hm-sec-head{position:absolute;display:flex;align-items:center;gap:6px;height:20px;padding:0 6px;border:0;background:var(--panel-2);color:var(--text);font-size:12px;cursor:pointer;text-align:left;overflow:hidden;white-space:nowrap}
+.hm-sec-head .nm{font-weight:600}
+.hm-sec-head:hover .nm{text-decoration:underline}
+.hm-sec-head:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.hs-row{display:block;width:100%;border:0;background:none;color:var(--text);text-align:left;cursor:pointer}
+.hs-row:hover,.hs-row[aria-current=true]{background:var(--panel-2)}
+.hs-row[aria-current=true]{box-shadow:inset 2px 0 0 var(--accent)}
+.hs-bar{display:flex;gap:2px;height:6px}.hs-bar i{border-radius:3px}
+.hs-bar .u{background:var(--up)}.hs-bar .f{background:var(--text-3)}.hs-bar .d{background:var(--down)}
+/* h-map 其他 */
+.wb.map .skip{position:absolute;left:8px;top:8px;z-index:9;padding:4px 8px;border-radius:6px;background:var(--panel);color:var(--accent);transform:translateY(-200%)}
+.wb.map .skip:focus{transform:none}
+.hm-tile.oth{color:var(--text-2)}
+.hm-list{position:absolute;inset:5px;overflow:auto}
+/* h-toolbar */
+.tb{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+/* art-spec 2-1（T2-A1）：桌機晶片每一顆都是工具列的直接子項，以一顆為單位換行；不捲動、不藏控制 */
+.tb:not(.m) .chips.nowrap{display:contents}
+.tb .sel{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-2)}
+.tb select{height:28px;border-radius:var(--r-ctl);border:1px solid var(--line-2);background:var(--panel);color:var(--text);font-size:12px;padding:0 4px}
+.tb .chips button{height:28px}
+.tb.m .r1{display:flex;gap:8px;align-items:center;flex-wrap:nowrap}
+.tb.m select.grow{flex:1 1 0;min-width:0}
+.tb.m .r2{display:flex;gap:6px;align-items:center;overflow-x:auto;flex-wrap:nowrap;margin-top:6px;padding-bottom:2px}
+.tb.m .chips button,.tb.m select{height:40px}
+.tb.m .chips.lg button{padding:0 10px}
+/* h-legend */
+.lgd{display:flex;align-items:center;flex-wrap:nowrap;gap:0}
+.lgd.two{flex-direction:column;align-items:flex-start;gap:4px}
+.lgd.two>div{display:flex}
+.hm-tile.lg{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:20px;padding:0 4px;border-radius:3px;font-size:12px;font-weight:500;white-space:nowrap}
+.lgd.two .hm-tile.lg{min-width:40px}
+.hm-tile.lg.hm-ul,.hm-tile.lg.hm-dl{padding:0 2px}
+.hm-tile.lg .hm-clock{top:1px;right:1px;width:8px;height:8px}
+.hm-tile.lg .hm-clock svg{width:8px;height:8px}
+.gap8{display:inline-block;width:8px;flex:none}
+.lgd .ar{margin-left:12px;font-size:12px;white-space:nowrap}
+/* h-sectors */
+.hs .hs-row{padding:3px 6px;height:36px}
+.hs .hs-row.tall{height:40px}
+.hs .l1{display:flex;align-items:center;gap:6px;font-size:13px;height:17px}
+.hs .l1 .rk{font-size:12px;width:1.2em}
+.hs .l1 .num{margin-left:auto}
+.hs .l2{display:flex;align-items:center;gap:6px;font-size:12px;height:14px}
+.hs .l2 .hs-bar{width:56px;flex:none}
+.hs .l2 .num{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hs p{margin:6px 0 0}
+/* h-detail */
+.wb.det{display:flex;flex-direction:column}
+.hd{flex:1;overflow:auto;min-height:0}
+.hd1{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.hd1 .sym{font-size:18px;font-weight:700}
+.hpx{font-size:24px;font-weight:700;line-height:1.25;margin-top:2px}
+.hpx .lim{display:inline-block;padding:0 6px;border-radius:4px;color:var(--text)}
+.hpx .lim.ul{background:var(--buy)}.hpx .lim.dl{background:var(--sell)}
+:root[data-theme=light] .hpx .lim{color:var(--panel)}
+.hpx .limt{font-size:13px;font-weight:600}
+.hchg{font-size:13px;font-weight:500}
+.hkv{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;margin:6px 0 0}
+.hkv div{display:flex;justify-content:space-between;gap:4px;align-items:baseline}
+.hkv dt{font-size:12px;color:var(--text-2);white-space:nowrap}
+.hkv dd{margin:0;font-size:13px;font-weight:500;text-align:right;white-space:nowrap}
+.hkv dd small{font-weight:400;font-size:11px}
+.hdb{flex:none;display:flex;gap:6px;padding-top:6px}
+.hdb .btn{height:32px;font-size:13px;flex:1}
+.hdb .btn.pri{flex:1.4}
+.hdb.tall .btn{height:40px}
+/* h-status */
+.hst{margin:0;font-size:12px;line-height:18px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+.hst .it{white-space:nowrap}
+.hst .ib{width:18px;height:18px}
+/* 浮層、提示 */
+.pop{position:fixed;z-index:45;max-width:min(340px,calc(100vw - 16px));padding:10px 12px;border-radius:8px;background:var(--panel);border:1px solid var(--line-2);box-shadow:var(--shadow);font-size:13px}
+.pop[hidden]{display:none}
+.pop p{margin:0 0 6px}.pop p:last-child{margin:0}
+.tip{position:fixed;z-index:46;pointer-events:none;padding:8px 10px;border-radius:8px;background:var(--panel);border:1px solid var(--line-2);box-shadow:var(--shadow);font-size:12px;line-height:1.5;max-width:260px}
+.tip[hidden]{display:none}
+.tip b{font-size:13px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:8px;font-weight:600;z-index:70;opacity:0;transition:opacity .2s;pointer-events:none;max-width:calc(100vw - 24px)}
+.toast.on{opacity:1}
+/* 版面 JSON 區 */
+.jsonbox{border-top:1px solid var(--line);background:var(--panel);padding:14px max(12px,2vw) 28px}
+.jsonbox h2{font-size:16px;margin:0 0 4px}
+.jsonbox p{margin:0 0 8px;font-size:13px;color:var(--text-2)}
+.jcols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.jcols textarea{display:block;width:100%;min-height:220px;background:var(--bg);border:1px solid var(--line-2);border-radius:8px;padding:10px;font:12px/1.5 var(--font-mono);resize:vertical}
+.jrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.msg{font-size:13px;min-height:1.2em}
+.msg.ok{color:var(--text)}
+.errs{margin:6px 0 0;padding-left:18px;color:var(--danger);font-size:13px}
+.errs:empty{display:none}
+@media(max-width:1000px){
+ .main{grid-template-columns:minmax(0,1fr)}
+ .lib{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}
+ .lib-t{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;height:44px;padding:0 max(12px,2vw);border:0;background:none;color:var(--text);font-weight:600;cursor:pointer;text-align:left}
+ .lib-t .ar{transition:transform .15s}
+ .lib.closed .lib-b{display:none}
+ .lib:not(.closed) .lib-t .ar{transform:rotate(180deg)}
+ .lib-b{padding-top:0}
+ .lib .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:0 8px}
+ .jcols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.top h1{flex-basis:100%}.frame.mob{border:0;padding:0;border-radius:0;background:none}.seg button{padding:0 10px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+/* v5：手機切換停用 */
+.mob-off{font-size:12px;color:var(--text-2);white-space:nowrap}
+.seg button:disabled{opacity:.45;cursor:not-allowed}
+.card .p1{font-style:normal;font-weight:600;color:var(--text)}
+/* v5 H7 板塊搜尋（art-spec 2-7；.sx-*） */
+.sx{display:flex;flex-direction:column;gap:6px;min-width:0}
+.sx1{display:flex;align-items:center;gap:8px;min-width:0;height:36px}
+.sx1 label{font-size:13px;font-weight:600;color:var(--text);white-space:nowrap;flex:none}
+.sxq{flex:1 1 auto;min-width:170px;height:36px;border-radius:var(--r-ctl);border:1px solid var(--text-3);background:var(--panel-2);color:var(--text);padding:0 10px;font-size:14px}
+.sxq::placeholder{color:var(--text-3);opacity:1}
+.sx1 .btn{height:36px;flex:none}
+.sxq:focus-visible,.sx1 .btn:focus-visible{outline:2px solid var(--accent);outline-offset:0}
+.sx-chip{display:inline-flex;align-items:center;height:28px;padding:0 10px;margin-left:4px;border:1px solid var(--text-3);border-radius:var(--r-ctl);background:var(--panel-2);font-size:13px;white-space:nowrap;min-width:0;flex:0 1 auto;overflow:hidden}
+.sx-chip .k{font-size:12px;color:var(--text-2);margin-right:6px;flex:none}
+.sx-chip .c{color:var(--text-2);margin-right:4px;flex:none}
+.sx-chip .n{color:var(--text);font-weight:600;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sx-badge{display:inline-flex;align-items:center;height:18px;padding:0 4px;margin-left:6px;border:1px solid currentColor;border-radius:var(--r-tag);font-size:12px;font-weight:400;color:var(--text-2);flex:none;white-space:nowrap}
+.sx-badge.un{color:var(--text-3)}
+/* v5.1（技術 r4 S11）：句子放在 flex:1 的 span 裡截斷，連結 flex:none，寬度不夠時被切的是句子、連結永遠看得到 */
+.sx2{margin:0;font-size:12px;line-height:18px;height:18px;color:var(--text-2);white-space:nowrap;overflow:hidden;display:flex;align-items:center;min-width:0}
+.sx2 .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sx2 .lk{margin-left:8px;min-height:18px;font-size:12px;flex:none}
+.sx-list{max-height:264px;overflow:auto}
+.sx-list li .c{width:28px;flex:none;font-weight:600;color:var(--text)}
+.sx-list li .n{flex:1;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sx-list li .n u{font-weight:600;text-decoration:underline}
+.sx-list li .sx-badge{margin-left:0}
+.sx-list li .cur{font-size:12px;color:var(--text-3)}
+.hs .hs-sep{height:1px;background:var(--line);margin:4px 0}
+.hs .l1 .sx-badge{margin-left:0}
+/* v5（對齊 tech v5 2.8／2.9）：下拉列尾「沒有上市資料」、「還有 n 個產業」列、搜尋字太長錯誤列 */
+.sx-list li .sx-tail{font-size:12px;color:var(--text-3);white-space:nowrap;flex:none}
+.sx-list li.more{font-size:12px;color:var(--text-3)}
+.sx-list li.err{color:var(--danger)}
+.sx-list li.retry{cursor:pointer}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>StockT 儀表板與熱力圖版面<small>登入後的兩頁：拖拉排版、切配色與寬度、匯出 JSON</small></h1>
+  <div class="tg">
+    <div class="seg" role="group" aria-label="頁面"><button type="button" id="pgD">儀表板</button><button type="button" id="pgH">熱力圖</button></div>
+    <div class="seg" role="group" aria-label="寬度"><button type="button" id="mDesk">桌機 12 欄</button><button type="button" id="mMob" disabled aria-describedby="mobOff">手機 4 欄</button></div>
+    <span class="mob-off" id="mobOff">手機版暫不開發</span>
+  </div>
+  <div class="tg">
+    <label class="sr-only" for="scheme">配色方案</label>
+    <select class="btn" id="scheme">
+      <option value="gold">墨金</option><option value="night">夜幕藍</option><option value="sea">深海</option><option value="paper">紙本財經</option><option value="neon">霓虹夜市</option>
+    </select>
+    <div class="seg" role="group" aria-label="深淺"><button type="button" id="thD">深色</button><button type="button" id="thL">淺色</button></div>
+  </div>
+  <div class="tg">
+    <button class="btn" type="button" id="preview" aria-pressed="false">預覽實際畫面</button>
+    <button class="btn" type="button" id="undo">復原</button>
+    <button class="btn" type="button" id="reset">重設為預設</button>
+  </div>
+</header>
+<div class="confirm" id="confirm" role="group" aria-labelledby="confirmT" hidden>
+  <p id="confirmT"></p>
+  <button class="btn pri" type="button" id="confirmOk">確定重設</button>
+  <button class="btn" type="button" id="confirmNo">取消</button>
+</div>
+<div class="main">
+  <aside class="lib closed" id="lib" aria-label="元件庫">
+    <button type="button" class="lib-t" id="libT" aria-expanded="false" aria-controls="libB"><span id="libTT">元件庫</span><span class="ar" aria-hidden="true">▾</span></button>
+    <div class="lib-b" id="libB"></div>
+  </aside>
+  <main class="stage">
+    <p class="hint"><span>拖標題列移動，拖右下角調大小，按 × 刪除，被刪的從元件庫拖回或按「加回」。選取標題列後可用方向鍵移動、Shift＋方向鍵調大小。</span>
+      <label>示意情境 <select id="scen"></select></label>
+      <label id="dsNL" title="只是示意：看 D7 追蹤板塊摘要在 0–7 個板塊時的樣子，不會存進版面">D7 板塊數（示意） <select id="dsN"></select></label>
+      <label id="sxFailL" title="只是示意：看 H7 板塊搜尋下拉的「搜尋中…」列與讀取失敗的錯誤列（↓ 選到它按 Enter 或點它重試；重試會成功），不會存進版面" hidden>H7 產業清單（示意） <select id="sxFail"><option value="ok">正常</option><option value="load">搜尋中</option><option value="fail">讀取失敗</option></select></label>
+      <span class="demo">示意資料，不是真實行情。版面自動存在這個瀏覽器。</span></p>
+    <div class="wrap" id="wrap"><div class="frame" id="frame">
+      <div class="topbar" id="appbar">
+        <span class="brand">StockT<span class="muted">台股模擬下單</span></span>
+        <nav class="topnav" aria-label="主要頁面">
+          <a href="#dashboard.php" data-nav="dashboard">儀表板</a><a href="#index.php" data-nav="quote">看盤</a><a href="#heatmap.php" data-nav="heatmap">熱力圖</a><a href="#settings.php" data-nav="settings">設定</a>
+        </nav>
+        <span class="user"><span class="ds mock">模擬行情</span><button type="button" class="btn" id="appTheme">淺色</button><button type="button" class="btn" data-go="登出">登出</button></span>
+      </div>
+      <div class="feed-down" id="feedDown" hidden><b>⚠ 行情程式停止</b><span>畫面上的報價不會更新，最後更新 13:24:58。</span></div>
+      <div class="grid" id="grid"><div class="ph" id="ph"></div></div>
+    </div></div>
+  </main>
+</div>
+<section class="jsonbox" aria-labelledby="jsonT">
+  <h2 id="jsonT">版面 JSON</h2>
+  <p>兩頁的版面（x 欄、y 列、w 欄寬、h 列高），空白區塊的備註在 notes。以 desktop 為準；手機版暫不開發（Josh 12-13），mobile 照舊附上供相容、不實作。複製後貼到對話裡給我；也可以把改過的 JSON 貼到右邊套用。</p>
+  <div class="jcols">
+    <div>
+      <label class="sr-only" for="jsonOut">目前版面 JSON</label>
+      <textarea id="jsonOut" readonly spellcheck="false"></textarea>
+      <div class="jrow"><button class="btn pri" type="button" id="copy">複製</button><span class="msg" id="copyMsg" role="status"></span></div>
+    </div>
+    <div>
+      <label for="jsonIn" style="font-size:13px;color:var(--text-2)">貼上 JSON 套用</label>
+      <textarea id="jsonIn" spellcheck="false" placeholder='{"version":1,"dashboard":{"desktop":[…],"mobile":[…]},"heatmap":{…},"notes":[…]}'></textarea>
+      <div class="jrow"><button class="btn" type="button" id="apply">套用</button><span class="msg" id="applyMsg" role="status"></span></div>
+      <ul class="errs" id="errs" role="alert"></ul>
+    </div>
+  </div>
+</section>
+<div class="ghost" id="ghost" hidden></div>
+<div class="pop" id="pop" role="dialog" aria-label="說明" hidden></div>
+<div class="tip" id="tip" hidden></div>
+<ul class="sugg" id="sugg" role="listbox" aria-label="搜尋建議" hidden></ul>
+<ul class="sugg sx-list" id="sxl" role="listbox" aria-label="板塊建議" hidden></ul>
+<div class="sr-only" id="sxlive" aria-live="polite"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script id="core">
+'use strict';
+/* ===== 純函式：元素表、預設版面、版面引擎、驗證、匯出、示意資料、熱力圖排版、各元素畫面（字串） =====
+   這一段不碰 DOM，test/ 下的 node 測試直接抽出來跑。 */
+(function (G) {
+const ROW = 34, GAP = 8, COLS = { desktop: 12, mobile: 4 }, MAX_H = 60, MAX_Y = 999;
+const PAGES = { dashboard: { code: 'D', name: '儀表板' }, heatmap: { code: 'H', name: '熱力圖' } };
+const DEVN = { desktop: '桌機', mobile: '手機' };
+
+/* art-spec 第 9 節元素表（唯一依據；v5：16 個元素，h-search 新增、d-orders phase1:false＝第一階段不做；手機欄只是保留舊值） */
+const ELEMENTS = [
+{"page":"dashboard","no":1,"id":"d-summary","name":"帳戶概覽","mw_d":4,"mh_d":7,"mw_m":4,"mh_m":7},
+{"page":"dashboard","no":2,"id":"d-equity","name":"資產走勢","mw_d":4,"mh_d":6,"mw_m":4,"mh_m":6},
+{"page":"dashboard","no":3,"id":"d-alloc","name":"持股配置","mw_d":3,"mh_d":6,"mw_m":4,"mh_m":7},
+{"page":"dashboard","no":4,"id":"d-positions","name":"持倉摘要","mw_d":4,"mh_d":5,"mw_m":4,"mh_m":5},
+{"page":"dashboard","no":5,"id":"d-orders","name":"今日委託／成交","mw_d":4,"mh_d":4,"mw_m":4,"mh_m":5,"phase1":false},
+{"page":"dashboard","no":6,"id":"d-watch","name":"自選股","mw_d":3,"mh_d":4,"mw_m":4,"mh_m":5},
+{"page":"dashboard","no":7,"id":"d-sectors","name":"追蹤板塊摘要","mw_d":6,"mh_d":9,"mw_m":4,"mh_m":16},
+{"page":"dashboard","no":8,"id":"d-status","name":"市場與資料狀態","mw_d":3,"mh_d":4,"mw_m":3,"mh_m":4},
+{"page":"dashboard","no":9,"id":"d-shortcut","name":"快速前往看盤","mw_d":3,"mh_d":3,"mw_m":3,"mh_m":4},
+{"page":"heatmap","no":1,"id":"h-toolbar","name":"工具列","mw_d":6,"mh_d":3,"mw_m":4,"mh_m":3},
+{"page":"heatmap","no":2,"id":"h-map","name":"熱力圖主體","mw_d":6,"mh_d":11,"mw_m":4,"mh_m":15},
+{"page":"heatmap","no":3,"id":"h-legend","name":"色階圖例","mw_d":8,"mh_d":1,"mw_m":4,"mh_m":2},
+{"page":"heatmap","no":4,"id":"h-sectors","name":"板塊排行","mw_d":3,"mh_d":9,"mw_m":4,"mh_m":7},
+{"page":"heatmap","no":5,"id":"h-detail","name":"選取個股資訊","mw_d":3,"mh_d":6,"mw_m":3,"mh_m":6},
+{"page":"heatmap","no":6,"id":"h-status","name":"資料狀態","mw_d":6,"mh_d":2,"mw_m":4,"mh_m":3},
+{"page":"heatmap","no":7,"id":"h-search","name":"板塊搜尋","mw_d":6,"mh_d":2,"mw_m":null,"mh_m":null}
+];
+/* 無標題列元素（art-spec 7.3） */
+const NO_HEAD = new Set(['h-toolbar', 'h-legend', 'h-status', 'h-search']);
+/* 第一階段不做（PM r3-2：Josh 版面未放）：不在預設版面，元件庫仍可加回，卡片標「第一階段不做」 */
+const PHASE1_SKIP = new Set(ELEMENTS.filter((e) => e.phase1 === false).map((e) => e.id));
+/* 必含元素（PM 6） */
+const REQUIRED = new Set(['d-summary', 'h-map']);
+/* art-spec 第 9 節兩頁預設版面（唯一依據）：v5＝Josh 12:37 的桌機版面（final-layout.json，N1 → h-search）。
+   手機版暫不開發（Josh 12-13）：mobile 只為相容舊格式保留（v4 的手機排法拿掉 d-orders、熱力圖最上面加 h-search），不顯示、不判定。 */
+const DEFAULTS = {"dashboard":{
+"desktop":[{"id":"d-summary","x":0,"y":0,"w":12,"h":7},{"id":"d-equity","x":0,"y":7,"w":8,"h":7},{"id":"d-shortcut","x":8,"y":7,"w":4,"h":3},{"id":"d-status","x":8,"y":10,"w":4,"h":4},{"id":"d-positions","x":0,"y":14,"w":8,"h":6},{"id":"d-alloc","x":8,"y":14,"w":4,"h":6},{"id":"d-sectors","x":0,"y":20,"w":8,"h":9},{"id":"d-watch","x":8,"y":20,"w":4,"h":9}],
+"mobile":[{"id":"d-summary","x":0,"y":0,"w":4,"h":7},{"id":"d-shortcut","x":0,"y":7,"w":4,"h":4},{"id":"d-status","x":0,"y":11,"w":4,"h":4},{"id":"d-sectors","x":0,"y":15,"w":4,"h":16},{"id":"d-positions","x":0,"y":31,"w":4,"h":6},{"id":"d-watch","x":0,"y":37,"w":4,"h":6},{"id":"d-equity","x":0,"y":43,"w":4,"h":6},{"id":"d-alloc","x":0,"y":49,"w":4,"h":7}]},
+"heatmap":{
+"desktop":[{"id":"h-search","x":0,"y":0,"w":12,"h":2},{"id":"h-toolbar","x":0,"y":2,"w":6,"h":3},{"id":"h-status","x":6,"y":2,"w":6,"h":3},{"id":"h-map","x":0,"y":5,"w":9,"h":17},{"id":"h-detail","x":9,"y":5,"w":3,"h":8},{"id":"h-sectors","x":9,"y":13,"w":3,"h":10},{"id":"h-legend","x":0,"y":22,"w":9,"h":1}],
+"mobile":[{"id":"h-search","x":0,"y":0,"w":4,"h":2},{"id":"h-toolbar","x":0,"y":2,"w":4,"h":3},{"id":"h-status","x":0,"y":5,"w":4,"h":3},{"id":"h-legend","x":0,"y":8,"w":4,"h":2},{"id":"h-map","x":0,"y":10,"w":4,"h":15},{"id":"h-detail","x":0,"y":25,"w":4,"h":6},{"id":"h-sectors","x":0,"y":31,"w":4,"h":7}]}};
+
+/* 查表一律用自有屬性：EL 沒有原型，constructor、__proto__、toString 之類的 id 不會被當成認得的元素（技術總監 P-1） */
+const EL = Object.create(null); for (const e of ELEMENTS) EL[e.id] = e;
+const own = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
+const known = (id) => typeof id === 'string' && own(EL, id);
+const N_RE = /^N[1-9][0-9]{0,2}$/;
+const MAX_N = 999, MAX_ITEMS = 30; /* 空白區塊編號 N1–N999；每頁每種寬度最多 30 個方塊 */
+const isN = (id) => typeof id === 'string' && N_RE.test(id);
+const nNum = (id) => +id.slice(1);
+const codeOf = (id) => isN(id) ? id : known(id) ? PAGES[EL[id].page].code + EL[id].no : String(id);
+const nameOf = (id) => isN(id) ? '空白區塊' : known(id) ? EL[id].name : String(id);
+const pageIds = (page) => ELEMENTS.filter((e) => e.page === page).map((e) => e.id);
+/* 一頁最多幾個空白區塊：元素全放回去時，每份版面仍不超過 MAX_ITEMS */
+const blankLimit = (page) => MAX_ITEMS - pageIds(page).length;
+function minSize(id, dev) {
+  if (isN(id) || !known(id)) return { w: 2, h: 2 };
+  const e = EL[id];
+  if (dev === 'desktop' || e.mw_m == null) return dev === 'desktop' ? { w: e.mw_d, h: e.mh_d } : { w: Math.min(e.mw_d, COLS.mobile), h: e.mh_d }; /* 手機沒定（h-search）：取桌機值、寬不超過 4 欄 */
+  return { w: e.mw_m, h: e.mh_m };
+}
+function defaultSize(page, id, dev) {
+  const d = DEFAULTS[page][dev].find((o) => o.id === id);
+  if (d) return { w: d.w, h: d.h };
+  if (isN(id)) return dev === 'desktop' ? { w: 4, h: 3 } : { w: 4, h: 3 };
+  return minSize(id, dev);
+}
+const copyL = (a) => a.map((o) => ({ id: o.id, x: o.x, y: o.y, w: o.w, h: o.h }));
+const defaultLayout = (page, dev) => copyL(DEFAULTS[page][dev]);
+
+/* ---------- 版面引擎（沿用 stockt-layout/index.html：碰撞推開、往上靠） ---------- */
+const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+function resolve(items, mv) {
+  const id = mv ? mv.id : null, all = items.filter((i) => i.id !== id).map((i) => ({ ...i }));
+  if (mv) all.push({ ...mv });
+  all.sort((a, b) => a.y - b.y || (a.id === id ? -1 : b.id === id ? 1 : a.x - b.x));
+  const out = [];
+  for (const it of all) { let y = 0; while (out.some((o) => hit(o, { ...it, y }))) y++; it.y = y; out.push(it); }
+  return out;
+}
+const sortL = (a) => [...a].sort((p, q) => p.y - q.y || p.x - q.x || (p.id < q.id ? -1 : 1));
+const sameL = (a, b) => JSON.stringify(copyL(sortL(a))) === JSON.stringify(copyL(sortL(b)));
+const overlaps = (a) => { for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) if (hit(a[i], a[j])) return [a[i].id, a[j].id]; return null; };
+
+/* ---------- 驗證（貼上 JSON 與 localStorage 共用） ---------- */
+function checkItems(page, dev, arr, errs, nPage) {
+  const at0 = `${page}.${dev}`;
+  if (!Array.isArray(arr)) { errs.push(`${at0}：要是陣列 [ … ]`); return null; }
+  if (arr.length > MAX_ITEMS) { errs.push(`${at0}：最多 ${MAX_ITEMS} 個方塊（現在有 ${arr.length} 個）`); return null; }
+  const C = COLS[dev], seen = new Set(), res = [];
+  arr.forEach((it, i) => {
+    const at = `${at0}[${i}]`;
+    if (!it || typeof it !== 'object' || Array.isArray(it)) { errs.push(`${at}：要是 {"id","x","y","w","h"} 物件`); return; }
+    const id = it.id;
+    if (typeof id !== 'string' || !id) { errs.push(`${at}：缺 id`); return; }
+    const lab = `${at}（${id}）`;
+    if (isN(id)) {
+      if (nPage[id] && nPage[id] !== page) { errs.push(`${lab}：空白區塊 ${id} 同時出現在兩頁`); return; }
+      nPage[id] = page;
+    } else if (!known(id)) {
+      errs.push(`${lab}：不認得的 id；${PAGES[page].name}只接受 ${pageIds(page).join('、')}，或 N 開頭的空白區塊（N1、N2…）`); return;
+    } else if (EL[id].page !== page) {
+      errs.push(`${lab}：這個元素屬於${PAGES[EL[id].page].name}，不能放在${PAGES[page].name}`); return;
+    }
+    if (seen.has(id)) { errs.push(`${lab}：同一份版面裡出現兩次`); return; }
+    seen.add(id);
+    let bad = false;
+    for (const k of ['x', 'y', 'w', 'h']) if (!Number.isInteger(it[k])) { errs.push(`${lab}：${k} 要是整數（現在是 ${JSON.stringify(it[k] === undefined ? null : it[k])}）`); bad = true; }
+    if (bad) return;
+    /* v5.1（PM r4-7）：手機版不做，手機欄不判定最小尺寸，只要 ≥ 1×1、不超出 4 欄 */
+    const m = dev === 'desktop' ? minSize(id, dev) : { w: 1, h: 1 }, dn = DEVN[dev];
+    if (it.x < 0 || it.y < 0) { errs.push(`${lab}：x、y 不能是負數`); bad = true; }
+    if (it.w < m.w) { errs.push(dev === 'desktop' ? `${lab}：w=${it.w} 小於${dn}最小寬 ${m.w}` : `${lab}：w=${it.w} 至少要 1`); bad = true; }
+    if (it.h < m.h) { errs.push(dev === 'desktop' ? `${lab}：h=${it.h} 小於${dn}最小高 ${m.h}` : `${lab}：h=${it.h} 至少要 1`); bad = true; }
+    if (it.x >= 0 && it.x + it.w > C) { errs.push(`${lab}：超出${dn} ${C} 欄（x ${it.x} ＋ w ${it.w} ＝ ${it.x + it.w}）`); bad = true; }
+    if (it.h > MAX_H) { errs.push(`${lab}：h=${it.h} 太大（最多 ${MAX_H} 列）`); bad = true; }
+    if (it.y > MAX_Y) { errs.push(`${lab}：y=${it.y} 太大（最多 ${MAX_Y}）`); bad = true; }
+    if (!bad) res.push({ id, x: it.x, y: it.y, w: it.w, h: it.h });
+  });
+  return res;
+}
+/* grid 可有可無（舊格式沒有）；有的話欄數要和這個編輯器一樣 */
+const GRID = { desktop: { cols: COLS.desktop, rowHeight: ROW, gap: GAP }, mobile: { cols: COLS.mobile, rowHeight: ROW, gap: GAP } };
+function checkGrid(g, at, errs) {
+  if (g === undefined) return;
+  if (!g || typeof g !== 'object' || Array.isArray(g)) { errs.push(`${at}：要是物件，例如 {"desktop":{"cols":12,…},"mobile":{"cols":4,…}}`); return; }
+  for (const dev of ['desktop', 'mobile']) {
+    const d = g[dev];
+    if (d === undefined) continue;
+    if (!d || typeof d !== 'object' || Array.isArray(d)) { errs.push(`${at}.${dev}：要是物件`); continue; }
+    if (d.cols !== undefined && d.cols !== COLS[dev]) errs.push(`${at}.${dev}.cols：${DEVN[dev]}是 ${COLS[dev]} 欄（現在是 ${JSON.stringify(d.cols)}）`);
+  }
+}
+const SLOTS = [['dashboard', 'desktop'], ['dashboard', 'mobile'], ['heatmap', 'desktop'], ['heatmap', 'mobile']];
+/* PM r3-3、技術 r5 E5：熱力圖上的「板塊搜尋」備註（Josh 的 N1）＝H7 板塊搜尋。貼上時四個條件都成立才換：
+   1. 貼上的 heatmap.desktop 沒有 h-search；
+   2. notes 裡剛好一筆 page "heatmap"、text 去掉前後空白後以「板塊搜尋」開頭，而且它的 id 在 heatmap.desktop 裡；
+   3. 那一格 w ≥ 6、h ≥ 2（h-search 桌機最小 6×2；不是整數就不換，交給原本的驗證報錯）；
+   4. 那個 id 不在 dashboard 的任何版面（貼上的，沒貼的就看目前的）。
+   換法：heatmap.desktop 那一格的 id 換成 h-search，x、y、w、h 不變；同一份貼上的 heatmap.mobile 裡也有它就一起換
+   （手機不判定尺寸；手機已有 h-search 時改成拿掉它，避免出現兩次）；notes 拿掉那一筆。
+   不改動傳進來的物件：回 { doc: 換好的淺複本, info: { id, mapped } }；太小回 { doc: o, info: { id, small } }；不適用回 { doc: o, info: null } */
+function mapSearchNote(o, st) {
+  const none = { doc: o, info: null };
+  const hm = o.heatmap, ns = Array.isArray(o.notes) ? o.notes : null;
+  if (!hm || typeof hm !== 'object' || !Array.isArray(hm.desktop) || !ns) return none;
+  if (hm.desktop.some((x) => x && x.id === 'h-search')) return none;
+  const hit1 = ns.filter((n) => n && typeof n === 'object' && isN(n.id) && n.page === 'heatmap' && typeof n.text === 'string' && n.text.trim().startsWith('板塊搜尋'));
+  if (hit1.length !== 1) return none;
+  const note = hit1[0], id = note.id, it = hm.desktop.find((x) => x && x.id === id);
+  if (!it || !Number.isInteger(it.w) || !Number.isInteger(it.h)) return none;
+  const dash = o.dashboard && typeof o.dashboard === 'object' ? o.dashboard : {};
+  for (const dev of ['desktop', 'mobile']) {
+    const arr = dash[dev] !== undefined ? dash[dev] : (st && st.layouts && st.layouts.dashboard ? st.layouts.dashboard[dev] : null);
+    if (Array.isArray(arr) && arr.some((x) => x && x.id === id)) return none;
+  }
+  if (!(it.w >= 6 && it.h >= 2)) return { doc: o, info: { id, small: true } };
+  const sw = (a) => a.map((x) => x && x.id === id ? { ...x, id: 'h-search' } : x);
+  const hm2 = { ...hm, desktop: sw(hm.desktop) };
+  if (Array.isArray(hm.mobile)) hm2.mobile = hm.mobile.some((x) => x && x.id === 'h-search') ? hm.mobile.filter((x) => !(x && x.id === id)) : sw(hm.mobile);
+  return { doc: { ...o, heatmap: hm2, notes: ns.filter((n) => n !== note) }, info: { id, mapped: true } };
+}
+/* validateDoc(o, existing)：全部合格才回 ok。
+   existing 是目前整個狀態 {layouts, notes}（介面這樣傳）；舊的呼叫只傳 notes 也可以，這時假設沒貼的版面仍放著該頁的空白區塊。
+   驗的是「套用後的整體」：沒貼的版面沿用目前的，算出每個 N 在哪一頁，和備註頁別對不上就擋（技術總監 P-2）。 */
+function validateDoc(o, existing) {
+  const errs = [];
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return { ok: false, errors: ['最外層要是 { … } 物件'] };
+  const st = existing && typeof existing === 'object' && existing.layouts && typeof existing.layouts === 'object' ? existing : null;
+  const exNotes = st ? (st.notes && typeof st.notes === 'object' ? st.notes : {}) : (existing && typeof existing === 'object' ? existing : {});
+  /* 先做「板塊搜尋備註 → H7」（技術 r5 E5）；之後全部用換好的那份驗證 */
+  const sn = mapSearchNote(o, st), searchNote = sn.info;
+  o = sn.doc;
+  /* 沒寫 version 當作 1（art-spec 第 9 節那份就沒有） */
+  if (o.version !== undefined && o.version !== 1) errs.push(`version 要是 1（現在是 ${JSON.stringify(o.version)}）`);
+  const layouts = {}, nPage = {};
+  let any = false;
+  /* 頂層 note 是註解（final-layout.json 就有），不套用、不檢查內容（PM r4-7） */
+  for (const k of Object.keys(o)) if (!['version', 'grid', 'dashboard', 'heatmap', 'notes', 'note'].includes(k)) errs.push(`不認得的欄位「${k}」（只接受 version、grid、dashboard、heatmap、notes；頂層 note 當註解略過）`);
+  checkGrid(o.grid, 'grid', errs);
+  for (const page of ['dashboard', 'heatmap']) {
+    if (o[page] === undefined) continue;
+    const p = o[page];
+    if (!p || typeof p !== 'object' || Array.isArray(p)) { errs.push(`${page}：要是物件，裡面放 desktop、mobile 兩個陣列（grid 可有可無）`); continue; }
+    for (const k of Object.keys(p)) if (!['grid', 'desktop', 'mobile'].includes(k)) errs.push(`${page}：不認得的欄位「${k}」（只接受 grid、desktop、mobile）`);
+    checkGrid(p.grid, `${page}.grid`, errs);
+    layouts[page] = {};
+    for (const dev of ['desktop', 'mobile']) {
+      if (p[dev] === undefined) continue;
+      any = true;
+      const items = checkItems(page, dev, p[dev], errs, nPage);
+      if (items) layouts[page][dev] = items;
+    }
+  }
+  if (!any) errs.push('找不到版面：要有 dashboard 或 heatmap，裡面有 desktop／mobile 陣列');
+  let notes = null;
+  if (o.notes !== undefined) {
+    if (!Array.isArray(o.notes)) errs.push('notes：要是陣列');
+    else if (o.notes.length > MAX_N) errs.push(`notes：最多 ${MAX_N} 筆（現在有 ${o.notes.length} 筆）`);
+    else {
+      notes = []; const seen = new Set();
+      o.notes.forEach((n, i) => {
+        const at = `notes[${i}]`;
+        if (!n || typeof n !== 'object' || Array.isArray(n)) { errs.push(`${at}：要是 {"id","page","text"} 物件`); return; }
+        if (!isN(n.id)) { errs.push(`${at}：id 要是 N 開頭加數字（N1、N2…），現在是 ${JSON.stringify(n.id === undefined ? null : n.id)}`); return; }
+        if (seen.has(n.id)) { errs.push(`${at}（${n.id}）：重複`); return; }
+        seen.add(n.id);
+        if (n.page !== 'dashboard' && n.page !== 'heatmap') { errs.push(`${at}（${n.id}）：page 要是 "dashboard" 或 "heatmap"`); return; }
+        if (own(nPage, n.id) && nPage[n.id] !== n.page) { errs.push(`${at}（${n.id}）：page 是 ${n.page}，但版面裡它放在 ${nPage[n.id]}`); return; }
+        if (n.text !== undefined && typeof n.text !== 'string') { errs.push(`${at}（${n.id}）：text 要是文字`); return; }
+        if ((n.text || '').length > 1000) { errs.push(`${at}（${n.id}）：text 太長（最多 1000 字）`); return; }
+        notes.push({ id: n.id, page: n.page, text: n.text || '' });
+      });
+    }
+  }
+  if (!errs.length) mergedCheck(layouts, notes, st, exNotes, errs);
+  if (errs.length) return { ok: false, errors: errs };
+  return { ok: true, errors: [], layouts, notes, nPage, searchNote };
+}
+/* 套用後的整體：四份版面（貼的用貼的，沒貼的用目前的）× 備註（貼的用貼的，沒貼的用目前的） */
+function mergedCheck(layouts, notes, st, exNotes, errs) {
+  const where = Object.create(null);
+  for (const [page, dev] of SLOTS) {
+    let arr, pasted = false;
+    if (layouts[page] && layouts[page][dev]) { arr = layouts[page][dev]; pasted = true; }
+    else if (st) arr = (st.layouts[page] && Array.isArray(st.layouts[page][dev])) ? st.layouts[page][dev] : [];
+    else arr = Object.keys(exNotes).filter((id) => isN(id) && exNotes[id] && exNotes[id].page === page).map((id) => ({ id }));
+    for (const it of arr) if (it && isN(it.id)) (where[it.id] = where[it.id] || []).push({ page, dev, pasted });
+  }
+  const pastedNote = Object.create(null); for (const n of notes || []) pastedNote[n.id] = n.page;
+  const lab = (w) => `${PAGES[w.page].name}・${DEVN[w.dev]}（${w.pasted ? '貼上的' : '目前的'}）`;
+  const ids = [...new Set([...Object.keys(where), ...Object.keys(pastedNote)])].sort((a, b) => nNum(a) - nNum(b));
+  const finalPage = Object.create(null);
+  for (const id of ids) {
+    const ws = where[id] || [], pages = [...new Set(ws.map((w) => w.page))];
+    if (pages.length > 1) {
+      const cu = ws.find((w) => !w.pasted), pa = ws.find((w) => w.pasted && (!cu || w.page !== cu.page));
+      if (cu && pa) errs.push(`${id}：目前是${PAGES[cu.page].name}的空白區塊（在${lab(cu)}），貼上的版面又把它放在${lab(pa)}，套用後會同時在兩頁；請連${PAGES[cu.page].name}的桌機、手機一起貼上並拿掉 ${id}，或換一個編號`);
+      else { const a = ws.find((w) => w.page === pages[0]), b = ws.find((w) => w.page === pages[1]);
+        errs.push(`${id}：套用後會同時在${lab(a)}和${lab(b)}；同一個空白區塊只能在一頁，請把兩頁的桌機、手機一起貼上，或換一個編號`); }
+      continue;
+    }
+    const loc = pages[0] || null, fromPaste = own(pastedNote, id);
+    const np = fromPaste ? pastedNote[id] : (own(exNotes, id) && exNotes[id] && (exNotes[id].page === 'dashboard' || exNotes[id].page === 'heatmap') ? exNotes[id].page : null);
+    if (loc && np && np !== loc) {
+      const w = ws.find((x) => !x.pasted) || ws[0];
+      if (fromPaste) errs.push(w.pasted ? `notes（${id}）：page 是 "${np}"，但套用後它放在${lab(w)}；請把 page 改成 "${loc}"`
+        : `notes（${id}）：page 是 "${np}"，但套用後它還在${lab(w)}；要搬到${PAGES[np].name}，請連${PAGES[loc].name}的桌機、手機一起貼上並拿掉 ${id}，或把 page 改回 "${loc}"`);
+      else errs.push(`${id}：目前是${PAGES[np].name}的空白區塊，套用後卻放在${lab(w)}；要搬頁請在 notes 裡把 ${id} 的 page 改成 "${loc}"，並連${PAGES[np].name}的桌機、手機一起貼上拿掉 ${id}，或換一個編號`);
+      continue;
+    }
+    finalPage[id] = loc || np;
+  }
+  /* 已有、但這次沒提到的備註也算進每頁的數量 */
+  for (const id of Object.keys(exNotes)) if (isN(id) && !(id in finalPage) && exNotes[id] && (exNotes[id].page === 'dashboard' || exNotes[id].page === 'heatmap')) finalPage[id] = exNotes[id].page;
+  for (const page of ['dashboard', 'heatmap']) {
+    const n = Object.keys(finalPage).filter((id) => finalPage[id] === page).length, lim = blankLimit(page);
+    if (n > lim) errs.push(`${PAGES[page].name}的空白區塊最多 ${lim} 個（套用後會有 ${n} 個）`);
+  }
+}
+/* applyDoc：把驗證過的內容套進狀態（純函式，回新狀態）；重疊會推開並回報 */
+function applyDoc(state, res) {
+  const s = cloneState(state), adjusted = [];
+  for (const page of Object.keys(res.layouts)) for (const dev of Object.keys(res.layouts[page])) {
+    const items = res.layouts[page][dev], r = resolve(items);
+    if (!sameL(items, r)) adjusted.push(`${PAGES[page].name}・${DEVN[dev]}`);
+    s.layouts[page][dev] = sortL(r);
+  }
+  if (res.notes) for (const n of res.notes) s.notes[n.id] = { page: n.page, text: n.text };
+  /* 保險：每個 N 的備註頁別一律等於它實際所在的頁（validateDoc 已保證一致） */
+  for (const [page, dev] of SLOTS) for (const o of s.layouts[page][dev]) if (isN(o.id)) {
+    if (!s.notes[o.id]) s.notes[o.id] = { page, text: '' }; else s.notes[o.id].page = page;
+  }
+  s.nextN = clampN(Math.max(s.nextN || 1, ...Object.keys(s.notes).map((id) => nNum(id) + 1), 1));
+  return { state: s, adjusted };
+}
+const clampN = (n) => Math.min(MAX_N, Math.max(1, Number.isInteger(n) ? n : 1));
+/* 新空白區塊的編號：最小沒用過的（刪掉的號碼可以再用）；N1–N999 都用完回 null（技術總監 P-6） */
+function nextFreeN(st) {
+  const used = new Set(Object.keys(st.notes || {}));
+  for (const [page, dev] of SLOTS) for (const o of st.layouts[page][dev]) if (isN(o.id)) used.add(o.id);
+  for (let k = 1; k <= MAX_N; k++) if (!used.has('N' + k)) return 'N' + k;
+  return null;
+}
+function cloneState(st) {
+  return { layouts: { dashboard: { desktop: copyL(st.layouts.dashboard.desktop), mobile: copyL(st.layouts.dashboard.mobile) }, heatmap: { desktop: copyL(st.layouts.heatmap.desktop), mobile: copyL(st.layouts.heatmap.mobile) } },
+    notes: Object.fromEntries(Object.entries(st.notes || {}).map(([k, v]) => [k, { page: v.page, text: v.text }])), nextN: st.nextN || 1 };
+}
+function defaultState() {
+  return { layouts: { dashboard: { desktop: defaultLayout('dashboard', 'desktop'), mobile: defaultLayout('dashboard', 'mobile') }, heatmap: { desktop: defaultLayout('heatmap', 'desktop'), mobile: defaultLayout('heatmap', 'mobile') } }, notes: {}, nextN: 1 };
+}
+/* localStorage 讀回：每一份版面各自驗證，壞的那份用預設；
+   空白區塊的備註不存在或頁別對不上時，只把那個 N 從該份版面拿掉，其他元素保留 */
+function restoreState(raw) {
+  const s = defaultState();
+  if (!raw || typeof raw !== 'object') return s;
+  const notes = {};
+  if (raw.notes && typeof raw.notes === 'object') for (const [id, v] of Object.entries(raw.notes)) if (isN(id) && v && (v.page === 'dashboard' || v.page === 'heatmap')) notes[id] = { page: v.page, text: typeof v.text === 'string' ? v.text.slice(0, 1000) : '' };
+  const L = raw.layouts && typeof raw.layouts === 'object' ? raw.layouts : {};
+  for (const [page, dev] of SLOTS) {
+    const errs = [], nPage = {};
+    const arr = own(L, page) && L[page] && L[page][dev];
+    const items = arr ? checkItems(page, dev, arr, errs, nPage) : null;
+    if (!items || errs.length || overlaps(items)) continue;
+    const keep = items.filter((o) => !isN(o.id) || (own(notes, o.id) && notes[o.id].page === page));
+    s.layouts[page][dev] = keep.length === items.length ? items : sortL(resolve(keep));
+  }
+  s.notes = notes;
+  s.nextN = clampN(Math.max(Number.isInteger(raw.nextN) ? raw.nextN : 1, ...Object.keys(notes).map((id) => nNum(id) + 1), 1));
+  return s;
+}
+/* ---------- 匯出（每頁格式同 config/default-layout.json：grid＋desktop＋mobile） ---------- */
+function exportDoc(st) {
+  const L = (page, dev) => copyL(sortL(st.layouts[page][dev]));
+  const G2 = () => ({ desktop: { ...GRID.desktop }, mobile: { ...GRID.mobile } });
+  return { version: 1,
+    dashboard: { grid: G2(), desktop: L('dashboard', 'desktop'), mobile: L('dashboard', 'mobile') },
+    heatmap: { grid: G2(), desktop: L('heatmap', 'desktop'), mobile: L('heatmap', 'mobile') },
+    notes: Object.keys(st.notes).sort((a, b) => nNum(a) - nNum(b)).map((id) => ({ id, page: st.notes[id].page, text: st.notes[id].text })) };
+}
+function formatDoc(d) {
+  const arr = (a) => a.length ? '[\n    ' + a.map((o) => JSON.stringify(o)).join(',\n    ') + '\n  ]' : '[]';
+  const pg = (p) => '{\n  "grid":' + JSON.stringify(p.grid) + ',\n  "desktop":' + arr(p.desktop) + ',\n  "mobile":' + arr(p.mobile) + '\n }';
+  const notes = d.notes.length ? '[\n  ' + d.notes.map((n) => JSON.stringify(n)).join(',\n  ') + '\n]' : '[]';
+  return '{"version":1,\n"dashboard":' + pg(d.dashboard) + ',\n"heatmap":' + pg(d.heatmap) + ',\n"notes":' + notes + '}';
+}
+
+/* ---------- 格式 ---------- */
+const MINUS = '−';
+const nf = (v, d = 0) => Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const sg = (v, d = 0) => { const r = +(+v).toFixed(d); return (r > 0 ? '+' : r < 0 ? MINUS : '') + nf(Math.abs(r), d); };
+const pc = (v) => sg(v, 2) + '%';
+const dir = (v) => { const r = +(+v).toFixed(2); return r > 0 ? 'up' : r < 0 ? 'down' : 'flat'; };
+const arw = (v) => { const r = +(+v).toFixed(2); return r > 0 ? '▲' : r < 0 ? '▼' : ''; };
+const decs = (v) => { for (let d = 0; d < 2; d++) if (Math.abs(v * 10 ** d - Math.round(v * 10 ** d)) < 1e-6) return d; return 2; };
+const pf = (v) => v == null ? '—' : v >= 1000 ? nf(v, 0) : nf(v, Math.max(v >= 10 ? 1 : 2, decs(v)));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const tick = (p, etf) => etf ? (p < 50 ? 0.01 : 0.05) : p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
+const fix = (v) => +v.toFixed(4);
+const roundTick = (p, etf) => { const t = tick(p, etf); return fix(Math.round(p / t) * t); };
+const limitUp = (prev, etf) => { const r = prev * 1.1, t = tick(r, etf); return fix(Math.floor(r / t + 1e-9) * t); };
+const limitDn = (prev, etf) => { const r = prev * 0.9, t = tick(r, etf); return fix(Math.ceil(r / t - 1e-9) * t); };
+/* art-spec 3.1：以四捨五入到兩位的漲跌幅判斷；漲停跌停用「價格等於」判斷且優先 */
+function levelOf(pct, price, lu, ld) {
+  if (pct == null || price == null) return 'na';
+  if (lu != null && Math.abs(price - lu) < 1e-6) return 'ul';
+  if (ld != null && Math.abs(price - ld) < 1e-6) return 'dl';
+  const x = Math.round(pct * 100) / 100;
+  if (x === 0) return 'flat';
+  if (x > 0) return x < 1 ? 'u1' : x < 3 ? 'u2' : x < 5 ? 'u3' : x < 7 ? 'u4' : 'u5';
+  return x > -1 ? 'd1' : x > -3 ? 'd2' : x > -5 ? 'd3' : x > -7 ? 'd4' : 'd5';
+}
+const LEVELS = ['dl', 'd5', 'd4', 'd3', 'd2', 'd1', 'flat', 'u1', 'u2', 'u3', 'u4', 'u5', 'ul'];
+const LEVEL_LABEL = { dl: '跌停', d5: '≤−7', d4: '−7~−5', d3: '−5~−3', d2: '−3~−1', d1: '−1~0', flat: '0', u1: '0~+1', u2: '+1~+3', u3: '+3~+5', u4: '+5~+7', u5: '≥+7', ul: '漲停' };
+const LEVEL_TITLE = { dl: '跌停', d5: '−7% 以下', d4: '−7% ~ −5%', d3: '−5% ~ −3%', d2: '−3% ~ −1%', d1: '−1% ~ 0%', flat: '平盤 0.00%', u1: '0% ~ +1%', u2: '+1% ~ +3%', u3: '+3% ~ +5%', u4: '+5% ~ +7%', u5: '+7% 以上', ul: '漲停' };
+
+/* ---------- 示意資料（自洽；示意時間 2026-12-14（一）10:32，前一交易日 12/11） ---------- */
+let seed = 20261214; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const SECTORS = [
+  { code: '24', name: '半導體業', total: 92, rows: [
+    ['2330', '台積電', 1070, { price: 1085 }, 352.6], ['2454', '聯發科', 1375, { price: 1380 }, 68.4], ['2303', '聯電', 47.5, 2.3, 31.2],
+    ['3711', '日月光投控', 168, -1.8, 22.9], ['2379', '瑞昱', 528, 0.6, 9.8], ['3034', '聯詠', 455, -3.4, 12.1],
+    ['2408', '南亞科', 61.2, 5.6, 18.7, 'stale'], ['3661', '世芯-KY', 2610, 7.4, 41.5], ['2344', '華邦電', 26.15, 0, 14.3], ['3443', '創意', 1395, -0.4, 15.8]] },
+  { code: '28', name: '電子零組件業', total: 118, rows: [
+    ['2308', '台達電', 409.5, 2.08, 28.4], ['2327', '國巨', 598, -1.2, 17.6], ['3037', '欣興', 151.5, 3.6, 21.3], ['2383', '台光電', 712, 4.1, 19.9],
+    ['3533', '嘉澤', 1650, -0.9, 7.2], ['2059', '川湖', 1180, 0.85, 6.1], ['3044', '健鼎', 236, -2.5, 5.4], ['2368', '金像電', 271, 'ul', 24.8],
+    ['6213', '聯茂', 98.4, -5.6, 8.3, 'stale'], ['2313', '華通', 66.3, 1.1, 6.6]] },
+  { code: '15', name: '航運業', total: 27, rows: [
+    ['2603', '長榮', 183.5, { price: 182.5 }, 45.2, 'stale'], ['2609', '陽明', 62.8, -1.6, 19.4], ['2615', '萬海', 78.6, -2.8, 12.7], ['2618', '長榮航', 37.2, 0.8, 9.1],
+    ['2610', '華航', 22.4, 0.45, 1.0], ['2606', '裕民', 58.6, 'dl', 4.4], ['2637', '慧洋-KY', 49.3, -7.6, 3.2], ['2605', '新興', 21.85, -0.2, 1.1],
+    ['5608', '四維航', 20.9, -1.2, 0.8], ['2612', '中航', 43.1, 'na', 1.3]] },
+  { code: '17', name: '金融保險', total: 44, rows: [
+    ['2881', '富邦金', 92, { price: 92.3 }, 18.2], ['2882', '國泰金', 61.4, 0.5, 15.6], ['2891', '中信金', 41.25, 1.3, 13.9], ['2886', '兆豐金', 40.6, 0, 7.4],
+    ['2884', '玉山金', 29.85, -0.3, 8.1], ['2885', '元大金', 33.7, 0.9, 6.9], ['2892', '第一金', 27.3, -0.2, 4.8], ['2880', '華南金', 28.4, 0.35, 4.2],
+    ['2887', '台新金', 18.7, 1.6, 5.7], ['2883', '凱基金', 16.05, -0.6, 3.9]] },
+  { code: '27', name: '通信網路業', total: 49, rows: [
+    ['2412', '中華電', 128.5, 0.4, 9.6], ['2345', '智邦', 742, 3.2, 26.3], ['3045', '台灣大', 109.5, -0.5, 4.1], ['4904', '遠傳', 88.9, 0.2, 3.6],
+    ['2332', '友訊', 21.3, -1.4, 1.2], ['3596', '智易', 168.5, 5.1, 6.4], ['4906', '正文', 27.6, -3.2, 1.5], ['6285', '啟碁', 151, 1, 4.7],
+    ['3380', '明泰', 24.75, -0.8, 1], ['2419', '仲琦', 26.4, -0.1, 1.1]] }];
+const NOW = '10:32:03', NOWS = 10 * 3600 + 32 * 60 + 3;
+const hms = (s) => [s / 3600 | 0, (s / 60 | 0) % 60, s % 60].map((v) => String(v).padStart(2, '0')).join(':');
+const Q = {}; /* 全站共用報價 */
+/* art-spec 3.3／tech 2.4.1：no_data_reason → 畫面文字 */
+const NDR = { not_yet: '今天還沒輪到', no_quote: '無今日資料', ex_rights: '除權息日', no_trade: '今日未成交', bad_ref: '無今日資料', no_session: '今日未開盤' };
+function mkQuote(sym, name, prev, spec, tv, state, etf) {
+  let price, nodata = false;
+  const lu = limitUp(prev, etf), ld = limitDn(prev, etf);
+  if (spec === 'na') { price = null; nodata = true; }
+  else if (spec === 'ul') price = lu;
+  else if (spec === 'dl') price = ld;
+  else if (typeof spec === 'object') price = spec.price;
+  else price = roundTick(prev * (1 + spec / 100), etf);
+  const pct = price == null ? null : Math.round((price - prev) / prev * 10000) / 100;
+  const age = state === 'stale' ? 200 + Math.round(rnd() * 60) : Math.round(rnd() * 80);
+  const q = { sym, name, prev, price, chg: price == null ? null : fix(price - prev), pct, lu, ld, tv, etf: !!etf,
+    state: nodata ? 'nodata' : state || 'ok', reason: nodata ? NDR.not_yet : null, age, updated: nodata ? null : hms(NOWS - age) };
+  q.level = nodata ? 'na' : levelOf(pct, price, lu, ld);
+  if (price != null) {
+    const t = tick(prev, etf), sgn = Math.sign(price - prev) || 1;
+    q.open = roundTick(prev + (price - prev) * (0.2 + rnd() * 0.3), etf);
+    q.high = fix(Math.max(q.open, price) + (sgn > 0 ? 0 : t * Math.round(rnd() * 3)));
+    q.low = fix(Math.min(q.open, price) - (sgn < 0 ? 0 : t * Math.round(rnd() * 3)));
+    if (q.level === 'ul') q.high = lu; if (q.level === 'dl') q.low = ld;
+    q.high = Math.min(q.high, lu); q.low = Math.max(q.low, ld);
+    q.vol = Math.max(1, Math.round(tv * 1e8 / price / 1000 * (0.35 + rnd() * 0.15)));
+  }
+  /* 12/11 盤後（eod）示意：收盤＝prev，漲跌幅另給 */
+  q.eodPct = Math.round((rnd() * 9 - 4.2) * 100) / 100;
+  q.eodClose = prev;
+  q.eodChg = fix(prev - roundTick(prev / (1 + q.eodPct / 100), etf));
+  q.eodLevel = levelOf(q.eodPct, prev, null, null);
+  Q[sym] = q; return q;
+}
+for (const s of SECTORS) s.tiles = s.rows.map((r) => { const q = mkQuote(r[0], r[1], r[2], r[3], r[4], r[5]); q.sector = s.code; return q; });
+SECTORS.find((s) => s.code === '15').tiles.find((t) => t.sym === '2603').updated = '10:28:40';
+Q['2603'].age = NOWS - (10 * 3600 + 28 * 60 + 40);
+mkQuote('2317', '鴻海', 209, { price: 206.5 }, 92.4);
+mkQuote('0050', '元大台灣50', 196.55, { price: 198.35 }, 61.8, null, true);
+mkQuote('3008', '大立光', 2345, { price: 2315 }, 7.9);
+const SEC = {}; for (const s of SECTORS) SEC[s.code] = s;
+/* D7 追蹤板塊摘要的示意資料：7 個板塊（Josh 12-13：D7 最多 7 個板塊）＝熱力圖頁那 5 個＋光電業、電腦及週邊設備業。
+   放在上面幾檔之後才產生，前面已有的示意數字（亂數順序）不變；大立光沿用上面那一筆。熱力圖頁仍用 SECTORS（5 個）。 */
+const DS_EXTRA = [
+  { code: '26', name: '光電業', total: 58, rows: [
+    ['3481', '群創', 18.05, -2.2, 16.4], ['2409', '友達', 15.8, -1.6, 14.2], ['3008', '大立光', 2345, { price: 2315 }, 7.9], ['3714', '富采', 48.35, 4.4, 6.3],
+    ['6176', '瑞儀', 228.5, 1.8, 4.9], ['3406', '玉晶光', 512, -0.6, 4.1], ['4976', '佳凌', 61.3, 6.2, 3.1], ['2393', '億光', 52.1, 0.4, 2.2],
+    ['6456', 'GIS-KY', 61.7, -3.9, 1.8], ['2340', '台亞', 63.9, 0, 1.6]] },
+  { code: '25', name: '電腦及週邊設備業', total: 57, rows: [
+    ['2382', '廣達', 295, 1.5, 38.6], ['3231', '緯創', 118.5, 2.4, 33.1], ['6669', '緯穎', 3150, 2.1, 21.4], ['3017', '奇鋐', 958, 5.3, 18.2],
+    ['2376', '技嘉', 288, 3.1, 14.8], ['2357', '華碩', 642, -0.8, 9.7], ['2356', '英業達', 49.8, -1.2, 5.1], ['2353', '宏碁', 37.6, -0.4, 4.6],
+    ['2324', '仁寶', 33.85, 0.15, 3.9], ['2301', '光寶科', 112, 0.9, 3.3]] }];
+for (const s of DS_EXTRA) { s.tiles = s.rows.map((r) => { const q = Q[r[0]] || mkQuote(r[0], r[1], r[2], r[3], r[4], r[5]); q.sector = s.code; return q; }); SEC[s.code] = s; }
+const DS_SECTORS = SECTORS.concat(DS_EXTRA), DS_MAX = 7;
+/* tech-spec v4 2.1.1：每板塊代表股檔數 per_sector = min(10, ⌊50 ÷ 追蹤板塊數⌋)：1～5 個 10、6 個 8、7 個 7 */
+const perSector = (n) => n > 0 ? Math.min(10, Math.floor(50 / n)) : 10;
+/* 示意控制「D7 板塊數」（0＝沒有追蹤板塊的空狀態）；沒設定時 7 */
+const dsCount = (ui) => { const n = ui && Number.isInteger(ui.dsN) ? ui.dsN : DS_MAX; return Math.min(DS_MAX, Math.max(0, n)); };
+/* v5：示意資料華航成交值 6.8 → 1.0 億，讓盤中每板塊前 7 檔裡有「沒資料」方塊（2612 中航），14 種方塊都看得到。
+   v5（PM r3-4）：熱力圖頁也是 7 個追蹤板塊（和 D7 同一份），盤中每板塊 per_sector＝7 檔（tech v4 2.1.3a：7 個板塊 → 7 檔，共 49 檔）。
+   盤中照成交值大到小（同值依代號）取前 7 檔；盤後照 shownTiles（前 top 檔＋其他）。 */
+const HM_SECTORS = DS_SECTORS, HM_PER = perSector(HM_SECTORS.length), HM_TRACKED = new Set(HM_SECTORS.map((s) => s.code));
+const byTv = (a, b) => b.tv - a.tv || a.sym.localeCompare(b.sym);
+function sectorStats(s, mode) {
+  const live = mode !== 'eod';
+  const ps = s.tiles.map((t) => live ? t.pct : t.eodPct).filter((v) => v != null);
+  const avg = ps.length ? Math.round(ps.reduce((a, b) => a + b, 0) / ps.length * 100) / 100 : 0;
+  const c = { up: 0, down: 0, flat: 0, nodata: 0, stale: 0 };
+  for (const t of s.tiles) {
+    const p = live ? t.pct : t.eodPct;
+    if (p == null) c.nodata++; else if (Math.round(p * 100) === 0) c.flat++; else if (p > 0) c.up++; else c.down++;
+    if (live && t.state === 'stale') c.stale++;
+  }
+  return { avg, ...c, tv: Math.round(s.tiles.reduce((a, t) => a + t.tv, 0)) };
+}
+
+/* 帳戶（tech-spec 1.1 欄位；恆等式：總資產＝現金＋市值；總損益＝已實現＋未實現＋預估賣出成本） */
+const INITIAL = 1000000, RESET = '2026-09-01';
+const POS0 = [['2330', 200, 1032, '24', '半導體業'], ['2317', 1000, 212.5, '31', '其他電子業'], ['0050', 1000, 191.2, '00', 'ETF'], ['2603', 500, 195, '15', '航運業'], ['2881', 1000, 88.6, '17', '金融保險']];
+const fee = (amt) => Math.max(20, Math.floor(amt * 0.001425));
+const tax = (amt, etf) => Math.floor(amt * (etf ? 0.001 : 0.003));
+const ACC = (() => {
+  const pos = POS0.map(([sym, shares, avg, ic, iname]) => {
+    const q = Q[sym], cost = Math.round(avg * shares), mv = Math.round(q.price * shares), exit = fee(mv) + tax(mv, q.etf);
+    return { sym, name: q.name, shares, avg, cost, price: q.price, pct: q.pct, chg: q.chg, mv, exit, unreal: mv - cost - exit, unrealPct: Math.round((mv - cost - exit) / cost * 10000) / 100,
+      industry_code: ic, industry_name: iname, stale: q.state === 'stale', updated: q.updated, today: Math.round((q.price - q.prev) * shares) };
+  }).sort((a, b) => b.mv - a.mv);
+  /* 今日當沖 2454：買 50 股 1,370、賣 50 股 1,385（成交紀錄） */
+  const dtBuy = 50 * 1370, dtSell = 50 * 1385;
+  const dayRealized = dtSell - fee(dtSell) - tax(dtSell) - (dtBuy + fee(dtBuy));
+  const realized = 12480; /* 重設後累計已實現（含今天的當沖） */
+  const cost = pos.reduce((a, p) => a + p.cost, 0), mv = pos.reduce((a, p) => a + p.mv, 0), exit = pos.reduce((a, p) => a + p.exit, 0);
+  const unreal = pos.reduce((a, p) => a + p.unreal, 0);
+  const cash = INITIAL + realized - cost;
+  const pendAmt = 50 * 1380, reserved = pendAmt + fee(pendAmt);
+  const equity = cash + mv, total = equity - INITIAL;
+  const today = pos.reduce((a, p) => a + p.today, 0) + dayRealized;
+  return { initial_cash: INITIAL, reset_at: RESET, cash, reserved, available: cash - reserved, market_value: mv, equity, total_pnl: total,
+    return_pct: Math.round(total / INITIAL * 10000) / 100, unrealized: unreal, realized, exit_cost_est: exit, cost,
+    today_pnl: today, today_pct: Math.round(today / (equity - today) * 10000) / 100, today_basis: 'ok', dayRealized,
+    stale_count: pos.filter((p) => p.stale).length, unpriced_count: 0, positions: pos };
+})();
+/* 資產快照（交易日 14:35 寫入；12/11 收盤＝現在總資產−今日損益） */
+const EQ = (() => {
+  const days = [], skip = new Set(['2026-09-25', '2026-10-09']);
+  const d = new Date(Date.UTC(2026, 8, 1));
+  while (d <= new Date(Date.UTC(2026, 11, 11))) {
+    const s = d.toISOString().slice(0, 10), w = d.getUTCDay();
+    if (w > 0 && w < 6 && !skip.has(s)) days.push(s);
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  const n = days.length, target = ACC.equity - ACC.today_pnl;
+  let v = INITIAL; const raw = [INITIAL];
+  for (let i = 1; i < n; i++) { v += (rnd() - 0.5) * 7000; raw.push(v); }
+  const pts = raw.map((e, i) => {
+    const dip = i < n * 0.5 ? -16000 * Math.sin(Math.PI * i / (n * 0.5)) : 0;
+    return Math.round(e + dip + (target - raw[n - 1]) * (i / (n - 1)));
+  });
+  pts[0] = INITIAL;
+  return { points: days.map((dd, i) => ({ d: dd, e: pts[i], partial: dd === '2026-12-04' ? 1 : 0 })), now: ACC.equity };
+})();
+const RANGES = { '1w': '1週', '1m': '1月', '3m': '3月', all: '全部' };
+function equityRange(r) {
+  const p = EQ.points, from = { '1w': p[Math.max(0, p.length - 5)].d, '1m': '2026-11-14', '3m': '2026-09-14', all: '0000' }[r];
+  const pts = p.filter((x) => x.d >= from).map((x) => ({ ...x }));
+  pts.push({ d: '2026-12-14', e: EQ.now, partial: 0, now: true });
+  return pts;
+}
+const ORDERS = {
+  open: [{ t: '10:21:05', sym: '2454', name: '聯發科', side: '買', price: 1380, qty: '50股', st: '委託中' }, { t: '09:48:12', sym: '2603', name: '長榮', side: '賣', price: 186, qty: '500股', st: '委託中' }],
+  done: [{ t: '09:40:33', sym: '2454', name: '聯發科', side: '賣', price: 1385, qty: '50股', st: '全部成交' }, { t: '09:05:12', sym: '2454', name: '聯發科', side: '買', price: 1370, qty: '50股', st: '全部成交' }] };
+const WATCH = ['2330', '2454', '2317', '2308', '0050', '2603', '2881', '3008'];
+const RECENT = ['2330', '2317', '0050', '2603', '2454', '2881'];
+const RATE = { used: 41, limit: 55, round: 86 };
+const roundOf = (sc) => sc && 'round' in sc ? sc.round : RATE.round;
+/* art-spec 2-6 ⓘ／tech 2.8：有實測值且 2 輪 ≥ 120 秒才寫「（2 輪）」，否則門檻就是 120 */
+const staleNote = (r) => r != null && 2 * r >= 120 ? `延遲＝超過 ${Math.max(120, 2 * r)} 秒（2 輪）沒更新。` : '延遲＝超過 120 秒沒更新。';
+
+/* v5 h-search：全部上市產業（示意清單；實際由 tech 定的 API 回，含是否追蹤）。
+   未追蹤的產業有 3 個給了示意個股（12/11 盤後資料），放在資產快照之後產生，前面的示意數字不變；其他未追蹤產業沒有示意個股。 */
+const UNTRACKED = [
+  { code: '22', name: '生技醫療業', total: 152, rows: [
+    ['6446', '藥華藥', 618, 2.1, 9.8], ['1795', '美時', 312, -1.4, 4.6], ['6472', '保瑞', 655, 0.8, 3.9], ['4743', '合一', 88.2, 6.4, 3.4],
+    ['4147', '中裕', 96.5, -2.6, 2.1], ['1760', '寶齡富錦', 132.5, 1.2, 1.7], ['1707', '葡萄王', 151, -0.3, 0.6]] },
+  { code: '31', name: '其他電子業', total: 61, rows: [
+    ['2317', '鴻海', 209, { price: 206.5 }, 92.4], ['2360', '致茂', 412, 3.3, 8.7], ['2404', '漢唐', 512, -1.9, 5.2], ['6139', '亞翔', 238, 4.6, 4.8],
+    ['3030', '德律', 98.7, -0.7, 1.9], ['2312', '金寶', 14.6, 0.35, 1.4], ['8210', '勤誠', 336, 2.9, 3.6]] },
+  { code: '29', name: '電子通路業', total: 21, rows: [
+    ['3036', '文曄', 131.5, 1.5, 7.9], ['2347', '聯強', 70.4, 0.3, 2.8], ['3702', '大聯大', 72.6, -0.8, 3.1], ['6281', '全國電', 106, 0, 0.5],
+    ['3010', '華立', 98.1, -1.1, 0.9], ['8112', '至上', 41.75, 2.2, 0.7], ['2430', '燦坤', 33.4, -0.6, 0.3]] }];
+for (const s of UNTRACKED) { s.tiles = s.rows.map((r) => { const q = Q[r[0]] || mkQuote(r[0], r[1], r[2], r[3], r[4], r[5]); q.sector = s.code; return q; }); SEC[s.code] = s; }
+const INDUSTRIES = [['01', '水泥工業'], ['02', '食品工業'], ['03', '塑膠工業'], ['04', '紡織纖維'], ['05', '電機機械'], ['06', '電器電纜'], ['08', '玻璃陶瓷'], ['09', '造紙工業'],
+  ['10', '鋼鐵工業'], ['11', '橡膠工業'], ['12', '汽車工業'], ['14', '建材營造'], ['15', '航運業'], ['16', '觀光餐旅'], ['17', '金融保險'], ['18', '貿易百貨'], ['20', '其他'],
+  ['21', '化學工業'], ['22', '生技醫療業'], ['23', '油電燃氣業'], ['24', '半導體業'], ['25', '電腦及週邊設備業'], ['26', '光電業'], ['27', '通信網路業'], ['28', '電子零組件業'],
+  ['29', '電子通路業'], ['30', '資訊服務業'], ['31', '其他電子業'], ['32', '文化創意業'], ['33', '農業科技業'], ['34', '電子商務'], ['35', '綠能環保'], ['36', '數位雲端'], ['37', '運動休閒'], ['38', '居家生活']]
+  /* 35 個產業（tech-spec v5 2.9：seed.php 35 個）。eod0＝示意「那天 0 檔上市資料」（tech 2.8 sector_no_eod；33 只是挑來示範，不代表實際） */
+  .map(([code, name]) => ({ code, name, tracked: HM_TRACKED.has(code), demo: !!(SEC[code] && SEC[code].tiles), eod0: code === '33' }));
+const IND = Object.create(null); for (const x of INDUSTRIES) IND[x.code] = x;
+/* art-spec 2-7 比對與排序：代碼完全相同 → 代碼開頭相同 → 名稱開頭相同 → 名稱包含；同一級追蹤中在前，再依代碼 */
+/* tech 2.9.2 正規化：全形數字、空白轉半形 → 去控制字元 → 去前後空白 → 連續空白合成一個 */
+const sxNorm = (q) => String(q == null ? '' : q).replace(/[\uFF10-\uFF19]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, ' ').replace(/[\u0000-\u001F\u007F]/g, '').trim().replace(/\s+/g, ' ');
+const SX_MAX_LEN = 20, SX_LIMIT = 12;
+function industrySuggest(qs) {
+  const s = sxNorm(qs); if (!s) return INDUSTRIES.slice().sort((a, b) => b.tracked - a.tracked || a.code.localeCompare(b.code)); /* 第一次聚焦（空字串）：全部 35 個，追蹤中在前 */
+  /* tech 2.9.2 第 4 點：開頭是「兩位數字＋空白」只用那兩位代碼（套用後的「24 半導體業」、刪剩「24 半導」都是 24；「99 x」沒有結果）。sxNorm 已把連續空白合成一個 */
+  const m = s.match(/^(\d{2}) /); if (m) return IND[m[1]] ? [IND[m[1]]] : [];
+  const num = /^\d+$/.test(s); /* 數字只比代碼，其他只比名稱（tech 2.9.2） */
+  const tier = (x) => num ? (x.code === s ? 0 : x.code.startsWith(s) ? 1 : 9) : (x.name.startsWith(s) ? 2 : x.name.includes(s) ? 3 : 9);
+  return INDUSTRIES.map((x) => ({ x, t: tier(x) })).filter((o) => o.t < 9).sort((a, b) => a.t - b.t || b.x.tracked - a.x.tracked || a.x.code.localeCompare(b.x.code)).map((o) => o.x);
+}
+/* Enter／確認：有選中列用它；輸入剛好是代碼或全名（或「代碼 名稱」）就用它；否則建議第一列；沒有建議回 null（沒結果，篩選不變） */
+/* 下拉一次的內容（tech 2.9.2）：q 空＝全部、more 0；q 非空最多 12 筆、其餘算 more；超過 20 字＝錯誤列 */
+function industryList(qs) {
+  const s = sxNorm(qs);
+  if ([...s].length > SX_MAX_LEN) return { q: s, items: [], more: 0, err: SX.tooLong };
+  const all = industrySuggest(s); if (!s) return { q: s, items: all, more: 0, err: null };
+  return { q: s, items: all.slice(0, SX_LIMIT), more: Math.max(0, all.length - SX_LIMIT), err: null };
+}
+/* 下拉列（ui.js 掛到 #sxl）。live＝盤中：未追蹤列的 aria-label 多「盤中只有前一交易日資料」（tech 2.9.4；美術決定畫面不加字，每列都加太吵） */
+function sxListHtml(qs, o) {
+  o = o || {}; const L = industryList(qs), q = L.q;
+  /* 讀取失敗（v5.1，art 2-7）：錯誤列本身是可選的 option（不在 option 裡放按鈕）；↓ 選到它按 Enter 或滑鼠點它＝重打一次 */
+  if (o.loading) return `<li class="none" role="option" aria-disabled="true">${esc(SX.loading)}</li>`;
+  if (o.fail) return `<li class="none err retry" role="option" id="sx-0" data-retry="1" aria-selected="false">${esc(SX.fail)}</li>`;
+  if (L.err) return `<li class="none err" role="option" aria-disabled="true">⚠ ${esc(L.err)}</li>`;
+  if (!L.items.length) return `<li class="none" role="option" aria-disabled="true">${esc(SX.none(q))}</li>`;
+  const hi = (name) => { const i = q ? name.indexOf(q) : -1; return i < 0 ? esc(name) : `${esc(name.slice(0, i))}<u>${esc(q)}</u>${esc(name.slice(i + q.length))}`; };
+  return L.items.map((x, i) => `<li role="option" id="sx-${i}" data-code="${x.code}" aria-selected="false" aria-label="${x.code} ${esc(x.name)}，${x.tracked ? '追蹤中' : '未追蹤'}${!x.tracked && o.live ? '，盤中只有前一交易日資料' : ''}${x.eod0 ? '，' + SX.noEodRow : ''}${o.active === x.code ? '，篩選中' : ''}"><b class="num c">${x.code}</b><span class="n">${hi(x.name)}</span>${x.eod0 ? `<span class="sx-tail">${SX.noEodRow}</span>` : ''}${x.tracked ? '<span class="sx-badge">追蹤中</span>' : ''}${o.active === x.code ? '<span class="cur">篩選中</span>' : ''}</li>`).join('')
+    + (L.more ? `<li class="none more" role="option" aria-disabled="true">${esc(SX.more(L.more))}</li>` : '');
+}
+function industryPick(qs, active) {
+  if (active && IND[active]) return IND[active];
+  const s = sxNorm(qs); if (!s || [...s].length > SX_MAX_LEN) return null;
+  const exact = INDUSTRIES.find((x) => x.code === s || x.name === s || `${x.code} ${x.name}` === s);
+  if (exact) return exact;
+  const l = industrySuggest(s); return l.length ? l[0] : null;
+}
+const SX = {
+  hint: '例：半導、24。按確認或 Enter 只看這個板塊',
+  none: (q) => `找不到「${q}」的產業`,
+  miss: (q) => `找不到「${q}」，篩選沒有改變；可打代碼（例：24）或名稱（例：半導）`,
+  live: (n, p) => `只顯示 ${n} 的 ${p} 檔代表股；按「清除」回到全部追蹤板塊`,
+  eod: (n, t) => `只顯示 ${n} 依成交值前 ${t} 檔＋其他；按「清除」回到全部追蹤板塊`,
+  eodAll: (n, k) => `只顯示 ${n} 全部 ${k} 檔；按「清除」回到全部追蹤板塊`,
+  /* 盤中選到未追蹤板塊：tech-spec v5 2.8／2.9.4 原文（art 2-7 預留 36 字＋連結） */
+  untrackedLive: '盤中只有前一交易日（12/11）收盤資料；未追蹤的板塊不會盤中更新',
+  untrackedFull: '盤中只有前一交易日（12/11）收盤資料；已追蹤 7 個板塊（上限）',
+  untrackedClosed: '收盤後還沒匯入今天的資料，目前是前一交易日（12/11）收盤',
+  /* 第 2 列 title＝提示句＋「。」＋說明前半（依未滿／已滿 7 個 × 盤中／收盤後四選一）＋「。」＋說明後半（art v5.1 2-7、tech v5.1 2.8，美術 R4-S1） */
+  titleHead: (full, closed) => full ? (closed ? '先在設定頁換掉一個追蹤板塊，下個交易日起盤中更新' : '先在設定頁換掉一個追蹤板塊，約 10 分鐘內開始盤中更新')
+    : (closed ? '加入追蹤後，下個交易日起盤中更新（追蹤 6～7 個板塊時每板塊代表股減為 8／7 檔）' : '加入追蹤後約 10 分鐘內開始盤中更新（追蹤 6～7 個板塊時每板塊代表股減為 8／7 檔）'),
+  titleTail: '盤中不幫未追蹤的板塊另外輪詢：富果免費方案每分鐘只有 55 次可用，已經全部分給追蹤的板塊。',
+  /* 依追蹤數與時段挑句子和連結（tech 2.9.4 表）：sector_count < 7 →「加入追蹤 ›」，= 7 →「改追蹤板塊 ›」 */
+  untracked: (closed, n) => { const line = closed ? SX.untrackedClosed : n < DS_MAX ? SX.untrackedLive : SX.untrackedFull;
+    return { line, link: n < DS_MAX ? '加入追蹤 ›' : '改追蹤板塊 ›', title: line + '。' + SX.titleHead(n >= DS_MAX, !!closed) + '。' + SX.titleTail }; },
+  badCode: '找不到這個產業代碼', tooLong: '搜尋字太長（最多 20 字）', noEodRow: '沒有上市資料',
+  /* v5.1：超過 20 字按確認／Enter 時第 2 列講「太長」，不講「找不到」（PM r4-7）；讀取失敗的錯誤列（art 2-7，可選、Enter 重試） */
+  tooLongMiss: '搜尋字太長（最多 20 字），篩選沒有改變', fail: '⚠ 讀取失敗，按 Enter 重試', loading: '搜尋中…', retried: '已重新讀取產業清單',
+  missLine: (q) => [...sxNorm(q)].length > SX_MAX_LEN ? SX.tooLongMiss : SX.miss(q),
+  noEod: (n) => `12/11 沒有${n}的上市股票資料（上櫃尚未支援）`, more: (k) => `還有 ${k} 個產業，請多打幾個字`,
+  applied: (n) => `已篩選：${n}，熱力圖只顯示這個板塊`, cleared: '已清除板塊篩選，顯示全部追蹤板塊',
+  detail: (n) => `目前只看 ${n}；點一個方塊看個股資訊`,
+  noDemo: (n) => `示意資料沒有 ${n} 的個股；實際照 tech 規格顯示（盤後為證交所收盤資料）` };
+
+/* 示意情境（只換狀態文字；tech-spec 2.8／art-spec 0.3、0.4 的字串） */
+const SCEN = {
+  open: { label: '盤中 12/14 10:32', session: 'open', mode: 'live', engine: 'worker', last: '10:32:03' },
+  closed_fugle: { label: '收盤後 13:40（富果收盤價）', session: 'closed', mode: 'live', closed: true, basis: 'fugle_close', engine: 'worker', last: '13:29:58' },
+  closed_poll: { label: '收盤後 13:40（最後一輪報價）', session: 'closed', mode: 'live', closed: true, basis: 'last_poll', engine: 'worker', last: '13:29:58' },
+  pre: { label: '盤前 12/14 08:30', session: 'pre', mode: 'eod', engine: 'worker', last: '12/11 13:29', td: '12/11' },
+  holiday: { label: '休市 01/01', session: 'holiday', mode: 'eod', engine: 'worker', last: '12/31 13:29', td: '12/31', holiday: '中華民國開國紀念日', next: '01/04', round: null },
+  weekend: { label: '週末 12/13（六）', session: 'holiday', mode: 'eod', engine: 'worker', last: '12/11 13:29', td: '12/11', holiday: null, next: '12/14', round: null },
+  inline: { label: '盤中・沒開行情程式', session: 'open', mode: 'live', engine: 'inline', last: '10:32:03' },
+  fresh: { label: '盤中・剛安裝（模擬行情、沒開行情程式、休市日未匯入）', session: 'open', mode: 'live', engine: 'inline', mock: true, noHolidays: true, last: null, round: null },
+  down: { label: '盤中・行情程式停止', session: 'open', mode: 'live', engine: 'down', last: '13:24:58' } };
+const TXT = {
+  /* tech-spec v4 2.8：reps_only、per_sector_reduced 的數字由 API 的 sector_count、per_sector 帶入 */
+  reps: (n, p) => `只含追蹤的 ${n} 個板塊、每板塊 ${p} 檔上市代表股（依前一交易日成交值挑選）`,
+  repsCut: (p) => `追蹤超過 5 個板塊時，每板塊減為 ${p} 檔，總數維持 50 檔內，更新速度不變`,
+  noOtc: '不含上櫃：上櫃的免費盤後資料來源尚未確認',
+  free: '富果免費方案每分鐘 60 次，本站保留餘裕只用 55 次；自選與持倉最多占 20 次，其餘輪流更新代表股',
+  round: (r) => r == null ? '實測一輪：—' : `實測約 ${r} 秒一輪`,
+  sizePrev: (d) => `面積：前一交易日成交值（${d}），取平方根`, sizeEqual: '面積：等面積', sizeDay: (d) => `面積：當日成交值（${d}），取平方根`,
+  closeFugle: '收盤後富果報價；正式收盤價以證交所 14:30 後公布為準', closeLast: '13:30 後顯示的是收盤前最後一輪報價，不是正式收盤價',
+  eod: (d) => `盤後：證交所收盤資料（${d}），只有上市`, inline: '未開啟行情程式：分頁在背景時不會更新', down: '行情程式停止',
+  holiday: (n, d) => n ? `休市（${n}），下個交易日 ${d}` : `休市，下個交易日 ${d}`, avg: '代表股等權平均，非官方類股指數',
+  staleTitle: (t) => `資料延遲，${t} 更新`, small: '方塊較小時請用『列表』檢視或點板塊放大',
+  top: (n) => n ? `每板塊依成交值前 ${n} 檔` : '每板塊全部', noHol: '休市日資料未匯入' };
+const sessTag = (sc, eodDate) => sc.session === 'open' ? '盤中' : sc.session === 'closed' ? '收盤' : sc.session === 'holiday' ? `休市 · 顯示 ${eodDate} 收盤` : `盤前 · 顯示 ${eodDate} 收盤`;
+
+/* ---------- 熱力圖排版：兩層 squarified treemap（art-spec 4.1、4.2） ---------- */
+function worst(row, short) {
+  const s = row.reduce((a, b) => a + b, 0); let mx = 0, mn = Infinity;
+  for (const r of row) { mx = Math.max(mx, r); mn = Math.min(mn, r); }
+  if (s <= 0 || mn <= 0) return Infinity;
+  return Math.max(short * short * mx / (s * s), s * s / (short * short * mn));
+}
+function squarify(vals, X, Y, W, H) {
+  const n = vals.length, total = vals.reduce((a, b) => a + b, 0), out = [];
+  if (!n || total <= 0 || W <= 0 || H <= 0) return vals.map(() => ({ x: X, y: Y, w: 0, h: 0 }));
+  const sc = vals.map((v) => v / total * W * H);
+  let x = X, y = Y, w = W, h = H, i = 0;
+  while (i < n) {
+    const short = Math.min(w, h); const row = [sc[i]]; let j = i + 1;
+    while (j < n && worst([...row, sc[j]], short) <= worst(row, short)) { row.push(sc[j]); j++; }
+    const s = row.reduce((a, b) => a + b, 0);
+    if (w >= h) { const cw = h > 0 ? s / h : 0; let yy = y; for (const r of row) { const rh = cw > 0 ? r / cw : 0; out.push({ x, y: yy, w: cw, h: rh }); yy += rh; } x += cw; w -= cw; }
+    else { const rh = w > 0 ? s / w : 0; let xx = x; for (const r of row) { const rw = rh > 0 ? r / rh : 0; out.push({ x: xx, y, w: rw, h: rh }); xx += rw; } y += rh; h -= rh; }
+    i = j;
+  }
+  return out;
+}
+/* 浮點矩形 → 整數 px，扣縫（容器先放大 gap，再每格扣 gap，外緣不留縫） */
+const snap = (r, gap) => { const x0 = Math.round(r.x), y0 = Math.round(r.y), x1 = Math.round(r.x + r.w), y1 = Math.round(r.y + r.h); return { x: x0, y: y0, w: Math.max(0, x1 - x0 - gap), h: Math.max(0, y1 - y0 - gap) }; };
+function sizeVals(tiles, rule) {
+  if (rule === 'equal') return tiles.map(() => 1);
+  const known = tiles.map((t) => t.tv).filter((v) => v > 0).sort((a, b) => a - b);
+  const med = known.length ? known[known.length >> 1] : 1;
+  const w = tiles.map((t) => Math.sqrt(t.tv > 0 ? t.tv : med));
+  const avg = w.reduce((a, b) => a + b, 0) / w.length;
+  return w.map((v) => Math.max(v, 0.15 * avg));
+}
+/* 盤後每板塊依成交值取前 top 檔（top 0 或沒給＝示意資料全部 10 檔），其餘合成「其他」；盤中照代表股全部 */
+function shownTiles(s, mode, top) {
+  if (mode !== 'eod' || !top || top >= s.tiles.length) return s.tiles;
+  return [...s.tiles].sort((a, b) => b.tv - a.tv).slice(0, top);
+}
+/* 熱力圖上每個板塊畫哪些股票：盤中＝前 HM_PER 檔（per_sector）；盤後＝前 top 檔（＋其他） */
+function hmTiles(s, mode, top) { return mode === 'eod' ? shownTiles(s, 'eod', top) : [...s.tiles].sort(byTv).slice(0, HM_PER); }
+/* 要畫的板塊：沒篩選＝7 個追蹤板塊；篩選一個（h-search／晶片／區頭／h-sectors 共用 ui.hm.sector）＝只有那一個（沒有示意個股就是空的） */
+function hmSecs(only) { if (!only) return HM_SECTORS; const s = SEC[only]; return s && s.tiles ? [s] : []; }
+function layoutHeatmap(W, H, opt) {
+  const rule = opt.rule || 'sqrt', only = opt.only || null, tm = opt.tileMode || opt.mode, eod = tm === 'eod';
+  let secs = hmSecs(only).map((s) => {
+    const shown = hmTiles(s, tm, opt.top);
+    const tiles = shown.map((t) => ({ t }));
+    const oth = eod && !(opt.top && s.total <= opt.top); /* 產業總檔數 ≤ top：API 的 others = null，不畫「其他」（PM r4-4） */
+    if (oth) tiles.push({ others: s.total - shown.length, t: null });
+    const base = sizeVals(shown, rule);
+    const vals = oth ? [...base, rule === 'equal' ? 1 : base.reduce((a, b) => a + b, 0) * 0.35] : base;
+    return { s, tiles, vals, sum: vals.reduce((a, b) => a + b, 0) };
+  });
+  if (!secs.length) return { sectors: [], tiles: [] };
+  const tot = secs.reduce((a, b) => a + b.sum, 0), floor = Math.min(0.12, 0.5 / secs.length);
+  let shares = secs.map((x) => Math.max(x.sum / tot, floor)); const ss = shares.reduce((a, b) => a + b, 0); shares = shares.map((v) => v / ss);
+  secs.forEach((x, i) => { x.share = shares[i]; });
+  secs.sort((a, b) => b.share - a.share);
+  const srect = squarify(secs.map((x) => x.share), 0, 0, W + 2, H + 2).map((r) => snap(r, 2));
+  const out = { sectors: [], tiles: [] };
+  secs.forEach((x, i) => {
+    const r = srect[i], body = { x: r.x, y: r.y + 21, w: r.w, h: Math.max(0, r.h - 21) };
+    out.sectors.push({ code: x.s.code, name: x.s.name, x: r.x, y: r.y, w: r.w, h: r.h });
+    const order = x.tiles.map((t, k) => k).sort((a, b) => (x.tiles[a].others != null) - (x.tiles[b].others != null) || x.vals[b] - x.vals[a]);
+    const rr = squarify(order.map((k) => x.vals[k]), body.x, body.y, body.w + 1, body.h + 1).map((q) => snap(q, 1));
+    order.forEach((k, j) => out.tiles.push({ ...rr[j], q: x.tiles[k].t, others: x.tiles[k].others, sector: x.s.code }));
+  });
+  return out;
+}
+/* art-spec 4.3：方塊文字門檻 */
+function tileLabel(w, h, codeLen, pctText, stale) {
+  const avail = w - (stale ? 12 : 0);
+  const fits = (fc, fp) => codeLen * 0.62 * fc + 10 <= avail && (fp == null || pctText.length * 0.6 * fp + 10 <= avail);
+  const L = [[200, 110, 20, 15, 15, true], [120, 64, 16, 13, 13, true], [96, 54, 13, 12, 12, true], [56, 40, 13, null, 12, false], [40, 24, 12, null, null, false]];
+  for (let i = 0; i < L.length; i++) {
+    const [mw, mh, fc, fn, fp, name] = L[i];
+    if (w >= mw && h >= mh && fits(fc, fp)) return { lvl: 5 - i, fc, fn, fp, name };
+  }
+  return { lvl: 0 };
+}
+
+/* ---------- 共用小元件（字串） ---------- */
+const st = (cls, t) => `<span class="st ${cls || ''}">${t}</span>`;
+const info = (key, label) => `<button type="button" class="ib" data-pop="${key}" aria-expanded="false" aria-label="${esc(label || '說明')}" data-fk="pop-${key}">ⓘ</button>`;
+const go = (txt, href, extra) => `<a class="lk" href="#${esc(href)}" data-go="${esc(txt)}"${extra || ''}>${txt}</a>`;
+const chips = (act, opts, cur, cls, label) => `<div class="chips ${cls || ''}" role="group" aria-label="${esc(label)}">${opts.map(([v, t, dis, tip]) => `<button type="button" data-act="${act}" data-v="${v}" data-fk="${act}-${v}" aria-pressed="${v === cur}"${dis ? ' disabled' : ''}${tip ? ` title="${esc(tip)}"` : ''}>${t}</button>`).join('')}</div>`;
+const symCell = (sym, name, hideName) => `<b>${sym}</b>${hideName ? '' : ` <span class="mu">${esc(name)}</span>`}`;
+const clockSvg = '<span class="hm-clock" aria-hidden="true"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.2"/><path d="M5 2.6V5l1.7 1.1"/></svg></span>';
+const dsStale = (t) => `<span class="ds stale">延遲 · ${t} 更新</span>`;
+function fitRows(h, rowH, head, foot) { return Math.max(0, Math.floor((h - head - foot) / rowH)); }
+
+/* POP：ⓘ 浮層文字 */
+function popText(key, ui) {
+  const a = ACC, sc = SCEN[ui.scen];
+  switch (key) {
+    case 'pnl': return [`總損益＝總資產−起始模擬資金（${nf(a.initial_cash)}，${a.reset_at.slice(5).replace('-', '/')} 重設）。未實現損益已先扣『現在賣掉』的手續費與證交稅，所以 總損益＝累計已實現＋未實現＋預估賣出成本。`,
+      `示意數字：${sg(a.realized)} ＋ ${sg(a.unrealized)} ＋ ${nf(a.exit_cost_est)} ＝ ${sg(a.total_pnl)}。`].concat(a.unpriced_count ? [`另有 ${a.unpriced_count} 檔沒有報價，成本未計入市值，上式會差這些成本。`] : []);
+    case 'sectors': { const n = dsCount(ui), p = perSector(n); return (n ? [TXT.reps(n, p)].concat(p < 10 ? [TXT.repsCut(p)] : []) : []).concat([TXT.noOtc, TXT.avg]); }
+    case 'status': return [TXT.free + '。'];
+    case 'hstatus': return (ui.mobile ? [TXT.small + '。'] : []).concat([TXT.free + '。', staleNote(roundOf(sc)), '盤後資料每天約 14:30 後由證交所匯入一次。']);
+    default: return [''];
+  }
+}
+
+/* ---------- 各元素畫面：R[id](ctx) → {head, body}；ctx = {w, h, mobile, ui, hasDetail} ---------- */
+const R = {};
+R['d-summary'] = (c) => {
+  const a = ACC, wide = c.w >= 620, star = a.stale_count > 0 ? '<span class="warn" title="有報價延遲">*</span>' : '';
+  const kp = (lab, val, cls, sub, extra) => `<div class="kpi"><dt>${lab}${extra || ''}</dt><dd class="num ${cls || ''}">${val}${sub ? `<small class="num ${cls || ''}">${sub}</small>` : ''}</dd></div>`;
+  const foot = (a.stale_count ? `<span class="warn">*</span> ${a.stale_count} 檔報價延遲，市值以最後成交價計` : '');
+  const init = `起始模擬資金 ${nf(a.initial_cash)} · ${a.reset_at} 重設`;
+  const dd = [['現金', nf(a.cash), ''], ['圈存中', nf(a.reserved) + (a.reserved > 0 ? '<span class="m3">（掛單中）</span>' : ''), ''], ['未實現', sg(a.unrealized), dir(a.unrealized)], ['累計已實現', sg(a.realized), dir(a.realized)], ['預估賣出成本', nf(a.exit_cost_est), '']];
+  const head = go('看盤 ›', 'index.php');
+  if (wide) {
+    return { head, body: `<dl class="kpis">${kp('總資產', nf(a.equity), 'big')}${kp('總損益', sg(a.total_pnl), dir(a.total_pnl) + ' mid', `（${pc(a.return_pct)}）`, info('pnl', '總損益怎麼算'))}${kp('今日損益', sg(a.today_pnl), dir(a.today_pnl) + ' mid', `（${pc(a.today_pct)}）`)}${kp('可用資金', nf(a.available), 'mid')}${kp('持股市值', nf(a.market_value) + star, 'mid')}</dl>
+<dl class="dd5">${dd.map(([k, v, cl]) => `<div><dt>${k}</dt><dd class="num ${cl}">${v}</dd></div>`).join('')}</dl>
+<p class="foot">${foot ? foot + '　' : ''}${init}</p>` };
+  }
+  const tiny = c.w < 340;
+  const dd2 = [['可用資金', nf(a.available), ''], ['持股市值', nf(a.market_value) + star, ''], ...dd];
+  return { head, body: `<div class="sm1"><div><div class="lab">總資產</div><div class="num big">${nf(a.equity)}</div></div><div class="r"><div class="lab">總損益${info('pnl', '總損益怎麼算')}</div><div class="num mid ${dir(a.total_pnl)}">${sg(a.total_pnl)}${tiny ? '<br>' : ''}<small>（${pc(a.return_pct)}）</small></div></div></div>
+<div class="sm2 num">今日 <span class="${dir(a.today_pnl)}">${sg(a.today_pnl)}（${pc(a.today_pct)}）</span></div>
+<dl class="dd2">${dd2.map(([k, v, cl]) => `<div><dt>${k}</dt><dd class="num ${cl}">${v}</dd></div>`).join('')}</dl>
+<p class="foot">${foot}</p>` };
+};
+function equityGeom(c) {
+  const pts = equityRange(c.ui.eqRange), top = c.mobile ? 46 + 18 : 18;
+  const W = Math.max(60, c.w), H = Math.max(60, c.h - top), RP = 58, pb = 16, pt = 6;
+  const vals = pts.map((p) => p.e).concat([INITIAL]);
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || 1000; lo -= pad; hi += pad;
+  const n = pts.length, cw = W - RP - 4;
+  const X = (i) => 4 + (n === 1 ? cw / 2 : i / (n - 1) * cw), Y = (v) => pt + (hi - v) / (hi - lo) * (H - pt - pb);
+  return { pts, W, H, RP, X, Y, lo, hi, top, pb };
+}
+const niceStep = (x) => { const p = 10 ** Math.floor(Math.log10(x)), f = x / p; return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p; };
+R['d-equity'] = (c) => {
+  const g = equityGeom(c), { pts, W, H, RP, X, Y } = g, base = Y(INITIAL);
+  const rangeChips = chips('eq-range', Object.entries(RANGES), c.ui.eqRange, c.mobile ? 'lg' : 'sm', '區間');
+  const start = pts[0].e, last = pts[pts.length - 1].e, ch = last - start;
+  let svg = '';
+  const step = niceStep((g.hi - g.lo) / 4);
+  for (let v = Math.ceil(g.lo / step) * step; v <= g.hi; v += step) svg += `<line class="gl" x1="0" x2="${W - RP}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text class="ax" x="${W - RP + 6}" y="${(Y(v) + 4).toFixed(1)}">${nf(v / 10000, 1)}萬</text>`;
+  /* 填色與折線：在與起始資金的交叉點切段 */
+  const segs = []; let curSeg = null;
+  const push = (x, y, up) => { if (!curSeg || curSeg.up !== up) { if (curSeg) segs.push(curSeg); curSeg = { up, p: curSeg ? [curSeg.p[curSeg.p.length - 1]] : [] }; } curSeg.p.push([x, y]); };
+  for (let i = 0; i < pts.length; i++) {
+    const x = X(i), y = Y(pts[i].e), up = pts[i].e >= INITIAL;
+    if (i) { const pu = pts[i - 1].e >= INITIAL; if (pu !== up) { const t = (INITIAL - pts[i - 1].e) / (pts[i].e - pts[i - 1].e), xc = X(i - 1) + t * (x - X(i - 1)); curSeg.p.push([xc, base]); segs.push(curSeg); curSeg = { up, p: [[xc, base]] }; } }
+    push(x, y, up);
+  }
+  if (curSeg) segs.push(curSeg);
+  for (const s of segs) {
+    const d = s.p.map(([x, y], i) => (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1)).join('');
+    svg += `<path class="${s.up ? 'fu' : 'fd'}" d="${d}L${s.p[s.p.length - 1][0].toFixed(1)} ${base.toFixed(1)}L${s.p[0][0].toFixed(1)} ${base.toFixed(1)}Z"/><path class="${s.up ? 'lu' : 'ld'}" d="${d}"/>`;
+  }
+  svg += `<line class="bl" x1="0" x2="${W - RP}" y1="${base.toFixed(1)}" y2="${base.toFixed(1)}"/><text class="ax2" x="${W - RP + 6}" y="${(base + 4).toFixed(1)}">起始 ${nf(INITIAL / 10000, 0)}萬</text>`;
+  const every = Math.max(1, Math.ceil(pts.length / Math.max(2, Math.floor((W - RP) / 48))));
+  pts.forEach((p, i) => {
+    const cls = p.e >= INITIAL ? 'up' : 'down';
+    if (pts.length <= 30 || p.partial || p.now) svg += p.partial ? `<circle class="pt hol ${cls}" cx="${X(i).toFixed(1)}" cy="${Y(p.e).toFixed(1)}" r="3"/>` : `<circle class="pt ${cls}" cx="${X(i).toFixed(1)}" cy="${Y(p.e).toFixed(1)}" r="${p.now ? 3.5 : 2.5}"/>`;
+    if (i % every === 0 && i < pts.length - Math.ceil(every / 2)) svg += `<text class="ax" x="${X(i).toFixed(1)}" y="${H - 3}" text-anchor="middle">${p.d.slice(5).replace('-', '/')}</text>`;
+  });
+  const li = pts.length - 1, lx = X(li), ly = Y(last), lab = nf(last), lw = lab.length * 6.6 + 8;
+  svg += `<text class="ax" x="${lx.toFixed(1)}" y="${H - 3}" text-anchor="end">今天</text>`;
+  svg += `<rect class="lbg" x="${(lx - lw - 6).toFixed(1)}" y="${(ly - 20).toFixed(1)}" width="${lw.toFixed(1)}" height="15" rx="3"/><text class="lv ${last >= INITIAL ? 'up' : 'down'}" x="${(lx - 10).toFixed(1)}" y="${(ly - 9).toFixed(1)}" text-anchor="end">${lab}</text>`;
+  svg += `<line class="xh" x1="0" x2="0" y1="0" y2="${H - g.pb}" visibility="hidden"/>`;
+  return { head: c.mobile ? '' : rangeChips,
+    body: `${c.mobile ? `<div class="crow">${rangeChips}</div>` : ''}<div class="eqh num">區間 <span class="${dir(ch)}">${sg(ch)}（${pc(ch / start * 100)}）</span><span class="m3">　相對 ${pts[0].d.slice(5).replace('-', '/')} 的 ${nf(start)}</span></div><svg class="eq" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="資產走勢，${RANGES[c.ui.eqRange]}，從 ${nf(start)} 到 ${nf(last)}">${svg}</svg>` };
+};
+function allocGroups(mode) {
+  const a = ACC; let items;
+  if (mode === 'sector') { const m = {}; for (const p of a.positions) { const k = p.industry_name; m[k] = (m[k] || 0) + p.mv; } items = Object.entries(m).map(([n, mv]) => ({ code: '', name: n, mv })); }
+  else items = a.positions.map((p) => ({ code: p.sym, name: p.name, mv: p.mv }));
+  items.sort((x, y) => y.mv - x.mv);
+  const top = items.slice(0, 4).map((x, i) => ({ ...x, cls: 's' + (i + 1) }));
+  const rest = items.slice(4);
+  if (rest.length) top.push({ code: '', name: `其他 ${rest.length} ${mode === 'sector' ? '類' : '檔'}`, mv: rest.reduce((s, x) => s + x.mv, 0), cls: 'so' });
+  top.push({ code: '', name: '現金（含圈存）', mv: a.cash, cls: 'al-cash' });
+  return top.map((x) => ({ ...x, pct: x.mv / a.equity * 100 }));
+}
+R['d-alloc'] = (c) => {
+  const seg = chips('alloc', [['stock', '個股'], ['sector', '板塊']], c.ui.allocMode, c.mobile ? 'lg' : 'sm', '配置依據');
+  const g = allocGroups(c.ui.allocMode), narrow = c.w < 260;
+  return { head: c.mobile ? '' : seg,
+    body: `${c.mobile ? `<div class="crow">${seg}</div>` : ''}<div class="albar" role="img" aria-label="持股與現金占總資產比例">${g.map((x) => `<i class="${x.cls}" style="flex:${x.pct.toFixed(3)}" title="${esc((x.code ? x.code + ' ' : '') + x.name)} ${x.pct.toFixed(2)}%"></i>`).join('')}</div>
+<ul class="alg">${g.map((x) => `<li><i class="${x.cls}"></i><span class="n">${x.code ? `<b>${x.code}</b> <span class="mu">${esc(x.name)}</span>` : esc(x.name)}</span><span class="num p">${x.pct.toFixed(2)}%</span>${narrow ? '' : `<span class="num mu v">${nf(x.mv)}</span>`}</li>`).join('')}</ul>` };
+};
+R['d-positions'] = (c) => {
+  const a = ACC, rowH = c.mobile ? 40 : 36, narrow = c.w < 480, tiny = c.w < 360;
+  const n = fitRows(c.h, rowH, 24, 0), all = a.positions;
+  let rows = all, more = 0;
+  if (all.length > n) { rows = all.slice(0, Math.max(0, n - 1)); more = all.length; }
+  const anyStale = all.some((p) => p.stale);
+  const th = `<tr><th>股票</th>${narrow ? '' : '<th>股數</th>'}${tiny ? '' : '<th>現價</th>'}<th>漲跌%</th>${narrow ? '' : '<th>市值</th>'}<th>未實現</th></tr>`;
+  const tr = (p) => `<tr><td><a class="rl" href="#index.php?symbol=${p.sym}" data-go="看盤 ${p.sym}">${symCell(p.sym, p.name, tiny)}</a></td>${narrow ? '' : `<td>${nf(p.shares)}</td>`}${tiny ? '' : `<td class="${dir(p.pct)}">${pf(p.price)}${p.stale ? ` <span class="warn sm" title="最後更新 ${p.updated}">延</span>` : ''}</td>`}<td class="${dir(p.pct)}">${arw(p.pct)}${pc(p.pct)}</td>${narrow ? '' : `<td>${nf(p.mv)}</td>`}<td class="${dir(p.unreal)} two">${sg(p.unreal)}<small>${pc(p.unrealPct)}</small></td></tr>`;
+  const foot = more ? `<tr class="more"><td colspan="6">${go(`共 ${more} 檔，到看盤頁看全部 ›`, 'index.php')}</td></tr>` : '';
+  return { head: anyStale ? dsStale('10:28') : '', body: `<table class="t ${c.mobile ? 'tall' : ''}" style="--rh:${rowH}px"><thead>${th}</thead><tbody>${rows.map(tr).join('')}${foot}</tbody></table>` };
+};
+R['d-orders'] = (c) => {
+  const tab = c.ui.ordTab, list = ORDERS[tab], narrow = c.w < 480, tiny = c.w < 360, rowH = c.mobile ? 40 : 28;
+  const tabs = chips('ord', [['open', `委託中 ${ORDERS.open.length}`], ['done', `今日成交 ${ORDERS.done.length}`]], tab, c.mobile ? 'lg' : 'sm', '委託分頁');
+  const n = fitRows(c.h - (c.mobile ? 46 : 0), narrow ? Math.max(rowH, 36) : rowH, 24, 0);
+  let rows = list, more = 0; if (list.length > n) { rows = list.slice(0, Math.max(0, n - 1)); more = list.length - rows.length; }
+  const sideC = (s) => s === '買' ? 'up' : 'down';
+  const stC = (s) => s === '委託中' ? 'wt' : s === '部分成交' ? 'pt' : 'ok';
+  const act = (o) => tab === 'open' ? `<button type="button" class="mini" data-act="cancel" data-v="${o.sym}">取消</button>` : '';
+  const th = `<tr>${narrow ? '' : '<th>時間</th>'}<th>股票</th><th>買賣</th>${tiny ? '' : narrow ? '<th>價量</th>' : '<th>價格</th><th>數量</th>'}<th>狀態</th>${tab === 'open' ? '<th><span class="sr-only">操作</span></th>' : ''}</tr>`;
+  const tr = (o) => `<tr>${narrow ? '' : `<td class="mu">${o.t}</td>`}<td>${symCell(o.sym, o.name, tiny)}${narrow ? `<small class="m3 blk">${o.t}${tiny ? ` · ${pf(o.price)} × ${o.qty}` : ''}</small>` : ''}</td><td class="${sideC(o.side)}">${o.side}</td>${tiny ? '' : narrow ? `<td>${pf(o.price)} × ${o.qty}</td>` : `<td>${pf(o.price)}</td><td>${o.qty}</td>`}<td>${st(stC(o.st), o.st)}</td>${tab === 'open' ? `<td>${act(o)}</td>` : ''}</tr>`;
+  const empty = tab === 'open' ? '目前沒有掛單' : '今天還沒有成交';
+  return { head: c.mobile ? '' : tabs,
+    body: `${c.mobile ? `<div class="crow">${tabs}</div>` : ''}${list.length ? `<table class="t ${c.mobile ? 'tall' : ''}"><thead>${th}</thead><tbody>${rows.map(tr).join('')}${more ? `<tr class="more"><td colspan="7">${go(`還有 ${more} 筆，到看盤頁 ›`, 'index.php')}</td></tr>` : ''}</tbody></table>` : `<p class="empty">${empty}</p>`}` };
+};
+R['d-watch'] = (c) => {
+  const rowH = c.mobile ? 40 : 28, hide = c.w < 300, n = fitRows(c.h, rowH, 24, 0);
+  const list = WATCH.map((s) => Q[s]);
+  const rows = list.slice(0, n);
+  return { head: '', body: `<table class="t ${c.mobile ? 'tall' : ''}"><thead><tr><th>股票</th><th>成交價</th><th>漲跌%</th></tr></thead><tbody>${rows.map((q) => `<tr><td><a class="rl" href="#index.php?symbol=${q.sym}" data-go="看盤 ${q.sym}">${symCell(q.sym, q.name, hide)}</a></td><td class="${dir(q.pct)}">${pf(q.price)}${q.state === 'stale' ? ' <span class="warn sm" title="最後更新 ' + q.updated + '">延</span>' : ''}</td><td class="${dir(q.pct)}">${arw(q.pct)}${pc(q.pct)}</td></tr>`).join('')}</tbody></table>${list.length > rows.length ? `<p class="m3 sm">還有 ${list.length - rows.length} 檔（拉高可看更多）</p>` : ''}` };
+};
+const tileAria = (q, mode) => {
+  if (!q) return '';
+  if (mode === 'eod') return `${q.sym} ${q.name}，${q.eodPct > 0 ? '上漲' : q.eodPct < 0 ? '下跌' : '平盤'} ${Math.abs(q.eodPct).toFixed(2)}%，收盤 ${pf(q.eodClose)}`;
+  if (q.state === 'nodata') return `${q.sym} ${q.name}，沒資料：${q.reason}`;
+  const lv = q.level === 'ul' ? '漲停，' : q.level === 'dl' ? '跌停，' : '';
+  return `${q.sym} ${q.name}，${lv}${q.pct > 0 ? '上漲' : q.pct < 0 ? '下跌' : '平盤'} ${Math.abs(q.pct).toFixed(2)}%，成交價 ${pf(q.price)}，前一交易日成交值 ${nf(q.tv, 1)} 億${q.state === 'stale' ? '，' + TXT.staleTitle(q.updated) : ''}`;
+};
+/* ---------- D7 追蹤板塊摘要（art-spec 1-7 v4：等距展開，每個板塊一欄，最多 7 欄） ---------- */
+/* 欄寬一樣、欄距 8；放不下 7 欄（欄寬 < 72）就每列放得下幾欄放幾欄、換列（列距 8），欄寬仍一樣。
+   欄＝欄頭 40（板塊名／等權平均＋家數）＋2＋per_sector 個等大小方塊（由上到下，方塊間距 2；1～5 個板塊 10 個、6 個 8 個、7 個 7 個）。 */
+const DSG = { head: 40, gap: 8, tileGap: 2, minCol: 72, minTileH: 24 };
+function dsGeom(W, H, n, per) {
+  const m = per || perSector(n);
+  if (!(n > 0) || !(W > 0)) return null;
+  const cols = Math.max(1, Math.min(n, Math.floor((W + DSG.gap) / (DSG.minCol + DSG.gap))));
+  const bands = Math.ceil(n / cols);
+  const colW = Math.floor((W - (cols - 1) * DSG.gap) / cols);
+  const bandH = Math.floor((Math.max(0, H) - (bands - 1) * DSG.gap) / bands);
+  const tileH = Math.max(0, Math.floor((bandH - DSG.head - DSG.tileGap - (m - 1) * DSG.tileGap) / m));
+  return { cols, bands, colW, bandH, tileH, tileW: colW, per: m };
+}
+/* 文字寬估計（偏保守）：中文、全形與 ▲▼ 1em，其他 0.6em；代號 600 粗體 0.62em */
+const txw = (str, px) => [...String(str)].reduce((a, ch) => a + (/[←-➿　-鿿＀-￯]/.test(ch) ? px : px * 0.6), 0);
+/* 方塊上的字（art-spec 1-7）：橫條方塊排一行「代號 名稱 漲跌」。字級、最低高度照 4.3（12px、高 ≥ 24 才放字），寬不夠依序拿掉名稱、箭頭／漲跌 */
+function dsLabel(w, h, sym, pFull, pShort, stale) {
+  if (h < 24 || w < 40) return null;
+  const fs = h >= 34 && w >= 120 ? 13 : 12;
+  let avail = w - 10 - (stale ? 12 : 0);
+  const cw = sym.length * 0.62 * fs;
+  if (cw > avail) return null;
+  avail -= cw;
+  let p = null;
+  for (const t of [pFull, pShort]) if (t && txw(t, fs) + 6 <= avail) { p = t; break; }
+  if (p) avail -= txw(p, fs) + 6;
+  return { fs, p, name: !!p && avail >= 2 * fs + 6 };
+}
+function dsTile(q, mode, g) {
+  const eod = mode === 'eod', lv = eod ? q.eodLevel : q.level, stale = !eod && q.state === 'stale', pct = eod ? q.eodPct : q.pct;
+  let pFull, pShort;
+  if (lv === 'na') pFull = pShort = '—';
+  else if (lv === 'ul' || lv === 'dl') { pShort = lv === 'ul' ? '漲停' : '跌停'; pFull = pShort + ' ' + pc(pct); }
+  else { pShort = pc(pct); pFull = arw(pct) + pShort; }
+  const lb = dsLabel(g.tileW, g.tileH, q.sym, pFull, pShort, stale && g.tileH >= 24);
+  let inner = '';
+  if (lb) inner = `<span class="c">${q.sym}</span>${lb.name ? `<span class="nm">${esc(q.name)}</span>` : ''}${lb.p ? `<span class="p">${lb.p}</span>` : ''}`;
+  if (stale && g.tileW >= 24 && g.tileH >= 24) inner += clockSvg;
+  const aria = esc(tileAria(q, mode));
+  return `<a class="hm-tile dsk hm-${lv}${stale ? ' hm-stale' : ''}${lb && lb.fs === 13 ? ' f13' : ''}" href="#index.php?symbol=${q.sym}" data-go="看盤 ${q.sym}" tabindex="-1" title="${aria}" aria-label="${aria}">${inner}</a>`;
+}
+R['d-sectors'] = (c) => {
+  const sc = SCEN[c.ui.scen], mode = sc.mode, n = dsCount(c.ui), per = perSector(n);
+  /* 每板塊只取成交值前 per_sector 檔（API 的 t[] 已排好：成交值大到小、同值依代號）；平均與家數也只算這幾檔 */
+  const list = DS_SECTORS.slice(0, n).map((s) => { const tiles = s.tiles.slice().sort((a, b) => b.tv - a.tv || a.sym.localeCompare(b.sym)).slice(0, per); return { s, tiles, k: sectorStats({ tiles }, mode) }; });
+  const anyStale = mode !== 'eod' && list.some((x) => x.k.stale > 0);
+  const head = `${anyStale ? dsStale('10:29') : ''}${mode === 'eod' ? `<span class="m3 sm">${sc.td} 收盤</span>` : ''}${info('sectors', '熱力圖資料說明')}${go('完整熱力圖 ›', 'heatmap.php')}`;
+  if (!n) return { head, body: `<p class="empty">${go(`還沒有追蹤板塊，到設定頁選最多 ${DS_MAX} 個 ›`, 'settings.php')}</p>` };
+  const g = dsGeom(c.w, c.h, n, per);
+  if (!g) return { head, body: '' };
+  const cols = list.map(({ s, tiles, k }) => {
+    const avg = `${arw(k.avg)} ${pc(k.avg)}`, cnt = `▲${k.up} ▼${k.down} ＝${k.flat}`;
+    const showCnt = txw(avg, 12) + 6 + txw(cnt, 12) <= g.colW - 8;
+    const lab = `${s.name}，平均 ${pc(k.avg)}，上漲 ${k.up} 檔、下跌 ${k.down} 檔、平盤 ${k.flat} 檔${k.nodata ? `、沒資料 ${k.nodata} 檔` : ''}`;
+    return `<div class="dsx" role="group" aria-label="${esc(s.name)}"><a class="dsl" href="#heatmap.php?sector=${s.code}" data-go="熱力圖・${s.name}" aria-label="${esc(lab)}"><b title="${esc(s.name)}">${s.name}</b><span class="num"><span class="${dir(k.avg)}">${avg}</span>${showCnt ? ` <span class="mu">${cnt}</span>` : ''}</span></a>${tiles.map((q) => dsTile(q, mode, g)).join('')}</div>`;
+  }).join('');
+  return { head, body: `<div class="dsg" style="grid-template-columns:repeat(${g.cols},minmax(0,1fr));--th:${g.tileH}px">${cols}</div>` };
+};
+R['d-status'] = (c) => {
+  /* art-spec 1-8：第 1 行不換行（截斷＋title）；收盤只寫「收盤」；第 2 行最多 2 行再截斷，「休市日資料未匯入」排最後先被截 */
+  const sc = SCEN[c.ui.scen], tag = sessTag(sc, sc.td || '12/11');
+  const t1 = sc.session === 'holiday' ? `${tag} ${TXT.holiday(sc.holiday, sc.next)}` : `${tag} 最新報價 ${sc.last || '—'}`;
+  const line1 = sc.session === 'holiday' ? `<span class="st cl">${tag}</span> <span class="ell">${TXT.holiday(sc.holiday, sc.next)}</span>`
+    : `<span class="st ${sc.session === 'open' ? 'pt' : 'cl'}">${tag}</span> <span class="num mu ell">最新報價 ${sc.last || '—'}</span>`;
+  const src = sc.mock ? '<span class="ds mock">模擬行情</span>' : '富果';
+  const engT = sc.engine === 'worker' ? '· 行情程式 正常' : sc.engine === 'inline' ? `· ${TXT.inline}` : `· ⚠ ${TXT.down}`;
+  const eng = `<span class="${sc.engine === 'down' ? 'dng' : 'mu'}">${engT}</span>`;
+  const t2 = `${sc.mock ? '模擬行情' : '富果'} ${engT}${sc.noHolidays ? ' ' + TXT.noHol : ''}`;
+  const used = RATE.used, bar = c.w >= 300 ? `<span class="qbar${used >= 50 ? ' hi' : ''}" role="img" aria-label="本分鐘用量 ${used}／${RATE.limit}"><i style="width:${used / RATE.limit * 100}%"></i></span>` : '';
+  return { head: info('status', '富果額度說明'), body: `<div class="dst"><div class="l1" title="${esc(t1)}">${line1}</div><div class="l2" title="${esc(t2)}">${src} ${eng}${sc.noHolidays ? ` <span class="m3 sm">${TXT.noHol}</span>` : ''}</div><div class="num">本分鐘 ${used}／${RATE.limit} 次 ${bar} <span class="mu">${TXT.round(roundOf(sc))}</span></div></div>` };
+};
+function suggest(qs) {
+  const s = String(qs || '').trim(); if (!s) return [];
+  return Object.values(Q).filter((q) => q.sym.startsWith(s) || q.name.includes(s)).sort((a, b) => (b.sym.startsWith(s) - a.sym.startsWith(s)) || a.sym.localeCompare(b.sym)).slice(0, 6);
+}
+R['d-shortcut'] = (c) => {
+  const rec = RECENT.slice(0, 6).map((s) => `<button type="button" class="chip-s" data-act="recent" data-v="${s}" data-fk="rec-${s}">${s}</button>`).join('');
+  return { head: '', body: `<form class="sc${c.mobile ? ' tall' : ''}" data-act-form="shortcut" role="search"><label class="sr-only" for="scq">代號或名稱</label><input id="scq" class="scq" data-fk="scq" type="text" autocomplete="off" placeholder="代號或名稱，例：2330" value="${esc(c.ui.scq || '')}" aria-autocomplete="list" aria-controls="sugg" aria-expanded="false"><button type="submit" class="btn pri" data-fk="scgo">看盤</button></form><div class="rec${c.mobile ? ' tall' : ''}"><span class="m3">最近：</span>${rec}</div>` };
+};
+/* ---------- 熱力圖頁 ---------- */
+const hmMode = (ui) => ui.hm.mode || SCEN[ui.scen].mode;
+const hmRule = (ui, mobile) => ui.hm.size || (mobile ? 'equal' : 'sqrt');
+const hmTop = (ui, mobile) => ui.hm.top != null ? ui.hm.top : mobile ? 9 : 30;
+R['h-toolbar'] = (c) => {
+  const ui = c.ui, sc = SCEN[ui.scen], mode = hmMode(ui), eod = mode === 'eod', sz = c.mobile ? 'lg' : 'sm';
+  /* art-spec 2-1：pre／holiday 時「盤中」disabled（T2-A11） */
+  const noLive = sc.session === 'pre' ? '今天還沒開盤' : sc.session === 'holiday' ? '今天休市' : '';
+  const t1 = chips('hm-mode', [['live', '盤中', !!noLive, noLive], ['eod', '盤後']], mode, sz, '時段');
+  const secs = [['all', '全部'], ...HM_SECTORS.map((s) => [s.code, s.name])].concat(eod ? [['ind', '全部上市產業']] : []);
+  const t2 = chips('hm-sector', secs, ui.hm.sector || 'all', sz + ' nowrap', '板塊');
+  const rule = hmRule(ui, c.mobile), opts = `<option value="sqrt"${rule === 'sqrt' ? ' selected' : ''}>${c.mobile ? '√成交值' : '成交值（平方根）'}</option><option value="equal"${rule === 'equal' ? ' selected' : ''}>等面積</option><option value="mcap" disabled>市值（第二階段）</option>`;
+  /* 手機：短字選項、不放可見標籤、撐滿第一列剩下的寬（art-spec 2-1 第 3 項） */
+  const sel = c.mobile ? `<select class="grow" data-act="hm-size" data-fk="hm-size" aria-label="面積">${opts}</select>` : `<label class="sel"><span>面積</span><select data-act="hm-size" data-fk="hm-size">${opts}</select></label>`;
+  const view = chips('hm-view', [['map', '方塊'], ['list', '列表']], ui.hm.view, sz, '檢視');
+  const top = hmTop(ui, c.mobile);
+  const eodx = eod ? `<label class="sel"><span>每板塊</span><select data-act="hm-top" data-fk="hm-top" aria-label="每板塊檔數">${[[9, '前 9 檔'], [30, '前 30 檔'], [0, '全部']].map(([v, t]) => `<option value="${v}"${v === top ? ' selected' : ''}>${t}</option>`).join('')}</select></label><label class="sel"><span>日期</span><select data-fk="hm-date" aria-label="日期"><option>${SCEN[ui.scen].td || '12/11'}</option><option>12/10</option><option>12/09</option></select></label>` : '';
+  const link = c.w >= 480 ? go('改追蹤板塊 ›', 'settings.php') : '';
+  if (c.mobile) return { head: '', body: `<div class="tb m"><div class="r1">${t1}${view}${sel}</div><div class="r2">${t2}${eodx}</div></div>` };
+  return { head: '', body: `<div class="tb">${t1}${t2}${link}${sel}${eodx}${view}</div>` };
+};
+function hmView(c) { /* 共用：計算目前畫面上的方塊（h-map 排版、h-legend 計數、h-search 狀態） */
+  const ui = c.ui, mode = hmMode(ui), only = ui.hm.sector && ui.hm.sector !== 'all' && ui.hm.sector !== 'ind' ? ui.hm.sector : null;
+  const tracked = !only || HM_TRACKED.has(only);
+  /* 盤中篩選到未追蹤板塊：tech 2.9.3／2.9.4 採 (a)，照 mode = eod 畫前一交易日（12/11）收盤；時段分段仍是盤中（art 2-1 v5.1） */
+  const tileMode = !tracked && mode === 'live' ? 'eod' : mode;
+  return { mode, only, tracked, tileMode, rule: hmRule(ui, c.mobile), top: hmTop(ui, c.mobile) };
+}
+const hmShown = (v) => hmSecs(v.only).flatMap((s) => hmTiles(s, v.tileMode, v.top).map((q) => ({ q, s })));
+function tileHtml(T, mode, sel, tabSym) {
+  const q = T.q, w = T.w, h = T.h;
+  if (w <= 0 || h <= 0) return '';
+  const pos = `left:${T.x}px;top:${T.y}px;width:${w}px;height:${h}px`;
+  if (!q) { /* 其他 n 檔 */
+    const lb = tileLabel(w, h, 2, '', false);
+    return `<a class="hm-tile hm-flat oth" href="#heatmap.php?top=0" data-act="hm-sector" data-v="${T.sector}" tabindex="-1" style="${pos}" title="其他 ${T.others} 檔（點了看該板塊全部）" aria-label="其他 ${T.others} 檔">${lb.lvl ? `<span class="c" style="font-size:12px">其他 ${T.others} 檔</span>` : ''}</a>`;
+  }
+  const eod = mode === 'eod', lv = eod ? q.eodLevel : q.level, stale = !eod && q.state === 'stale', pct = eod ? q.eodPct : q.pct;
+  let ptxt = lv === 'na' ? '—' : pc(pct);
+  if (lv === 'ul' || lv === 'dl') ptxt = (lv === 'ul' ? '漲停' : '跌停') + (w >= 72 ? ' ' + pc(pct) : '');
+  else if (lv !== 'na' && w >= 72) ptxt = arw(pct) + ptxt;
+  const lb = tileLabel(w, h, q.sym.length, ptxt, stale);
+  let inner = '';
+  if (lb.lvl >= 1) inner += `<span class="c" style="font-size:${lb.fc}px">${q.sym}</span>`;
+  if (lb.name) inner += `<span class="nm" style="font-size:${lb.fn}px">${esc(q.name)}</span>`;
+  if (lb.fp) inner += `<span class="p" style="font-size:${lb.fp}px">${ptxt}</span>`;
+  if (stale && w >= 24 && h >= 24) inner += clockSvg;
+  const aria = tileAria(q, mode);
+  return `<a class="hm-tile hm-${lv}${stale ? ' hm-stale' : ''}" href="#index.php?symbol=${q.sym}" data-sym="${q.sym}" data-sec="${T.sector}" data-fk="tile-${q.sym}" tabindex="${q.sym === tabSym ? 0 : -1}"${q.sym === sel ? ' aria-current="true"' : ''} style="${pos}" aria-label="${esc(aria)}">${inner}</a>`;
+}
+R['h-map'] = (c) => {
+  const ui = c.ui, v = hmView(c);
+  if (ui.hm.view === 'list') {
+    const rows = hmShown(v);
+    return { head: '', body: `<div class="hm-list"><table class="t"><thead><tr><th>股票</th><th>板塊</th><th>成交價</th><th>漲跌%</th><th>成交值（12/11）</th></tr></thead><tbody>${rows.map(({ q, s }) => { const p = v.tileMode === 'eod' ? q.eodPct : q.pct, pr = v.tileMode === 'eod' ? q.eodClose : q.price; return `<tr><td><a class="rl" href="#index.php?symbol=${q.sym}" data-go="看盤 ${q.sym}">${symCell(q.sym, q.name)}</a></td><td class="mu">${s.name}</td><td class="${dir(p)}">${pf(pr)}</td><td class="${p == null ? 'm3' : dir(p)}">${p == null ? '—' : arw(p) + pc(p)}</td><td>${nf(q.tv, 1)} 億</td></tr>`; }).join('')}</tbody></table></div>` };
+  }
+  if (v.only && !hmSecs(v.only).length) { const x = IND[v.only]; return { head: '', body: `<p class="empty">${esc(x && x.eod0 ? SX.noEod(x.name) : SX.noDemo(x ? x.name : v.only))}</p>` }; }
+  const L = layoutHeatmap(c.w, c.h, v);
+  const visible = L.tiles.filter((t) => t.q).map((t) => t.q.sym);
+  const tabSym = visible.includes(ui.hm.sel) ? ui.hm.sel : visible[0];
+  let html = `<a class="skip" href="#hs" data-act="skip">跳到板塊排行</a>`;
+  for (const s of L.sectors) {
+    const S = SEC[s.code], k = sectorStats({ tiles: hmTiles(S, v.tileMode, v.top) }, v.tileMode), small = s.h < 60 || s.w < 80;
+    const lab = `${s.name}，平均${k.avg >= 0 ? '上漲' : '下跌'} ${Math.abs(k.avg).toFixed(2)}%，上漲 ${k.up} 檔、下跌 ${k.down} 檔、平盤 ${k.flat} 檔`;
+    html += `<div role="group" aria-label="${esc(lab)}"><button type="button" class="hm-sec-head" data-act="hm-sector" data-v="${s.code}" data-fk="sh-${s.code}" style="left:${s.x}px;top:${s.y}px;width:${s.w}px" aria-pressed="${v.only === s.code}" title="${v.only === s.code ? '再點一次或按 Esc 回全部追蹤板塊' : '只看這個板塊'}"><span class="nm">${small ? s.name.slice(0, 2) : s.name}</span><span class="num ${dir(k.avg)}">${arw(k.avg)} ${pc(k.avg)}</span>${small ? '' : `<span class="num mu">▲${k.up} ▼${k.down} ＝${k.flat}</span>`}</button>`;
+    html += L.tiles.filter((t) => t.sector === s.code).map((t) => tileHtml(t, v.tileMode, ui.hm.sel, tabSym)).join('') + '</div>';
+  }
+  return { head: '', body: html };
+};
+R['h-legend'] = (c) => {
+  const v = hmView(c), cnt = {};
+  const shown = hmShown(v); /* v5：篩選一個板塊時只算該板塊 */
+  for (const { q } of shown) { const lv = v.tileMode === 'eod' ? q.eodLevel : q.level; cnt[lv] = (cnt[lv] || 0) + 1; }
+  const stale = v.tileMode === 'eod' ? 0 : shown.filter(({ q }) => q.state === 'stale').length;
+  const cell = (lv) => `<span class="hm-tile lg hm-${lv}" title="${LEVEL_TITLE[lv]}：${cnt[lv] || 0} 檔">${LEVEL_LABEL[lv]}</span>`;
+  const naWhy = [...new Set(Object.values(NDR))].join('、');
+  const extra = `<span class="hm-tile lg hm-na" title="沒資料：${cnt.na || 0} 檔（原因：${naWhy}）">沒資料</span><span class="hm-tile lg hm-u2 hm-stale" title="延遲：${stale} 檔">延遲${clockSvg}</span>`;
+  const two = c.w < 668;
+  const area = v.mode === 'eod' ? TXT.sizeDay(SCEN[c.ui.scen].td || '12/11') : v.rule === 'equal' ? TXT.sizeEqual : TXT.sizePrev('12/11');
+  if (two) return { head: '', body: `<div class="lgd two"><div>${LEVELS.slice(0, 7).map(cell).join('')}</div><div>${LEVELS.slice(7).map(cell).join('')}<span class="gap8"></span>${extra}</div></div>` };
+  return { head: '', body: `<div class="lgd">${LEVELS.map(cell).join('')}<span class="gap8"></span>${extra}${c.w >= 912 ? `<span class="ar mu">${area}</span>` : ''}</div>` };
+};
+R['h-sectors'] = (c) => {
+  const v = hmView(c), narrow = c.w < 300, mob = c.mobile ? ' tall' : '';
+  const list = HM_SECTORS.map((s) => ({ s, k: sectorStats({ tiles: hmTiles(s, v.mode, v.top) }, v.mode) })).sort((a, b) => b.k.avg - a.k.avg);
+  const dt = v.mode === 'eod' ? (SCEN[c.ui.scen].td || '12/11') : '12/11';
+  const row = (s, k, rk, extra, cur) => `<button type="button" class="hs-row${mob}${extra ? ' pin' : ''}" data-act="hm-sector" data-v="${s.code}" data-fk="hs-${s.code}"${cur ? ' aria-current="true"' : ''} aria-label="${rk === '—' ? '' : `第 ${rk} 名 `}${s.name}${extra ? '，未追蹤' : ''}，${k ? `平均 ${pc(k.avg)}，上漲 ${k.up}、平盤 ${k.flat}、下跌 ${k.down} 檔` : '沒有資料'}"><span class="l1"><span class="m3 rk">${rk}</span><b>${s.name}</b>${extra ? '<span class="sx-badge un">未追蹤</span>' : ''}<span class="num ${k ? dir(k.avg) : 'm3'}">${k ? `${arw(k.avg)} ${pc(k.avg)}` : '—'}</span></span><span class="l2">${k ? `<span class="hs-bar"><i class="u" style="flex:${k.up}"></i><i class="f" style="flex:${k.flat + k.nodata}"></i><i class="d" style="flex:${k.down}"></i></span><span class="num mu">▲${k.up} ＝${k.flat} ▼${k.down}${narrow ? '' : `　成交值 ${nf(k.tv)} 億（${dt}）`}</span>` : '<span class="m3">—</span>'}</span></button>`;
+  /* v5：篩選的是未追蹤板塊 → 最上面多一列（名次「—」＋未追蹤徽章），分隔線後接追蹤板塊排行；數字照該板塊資料（盤中依 tech 規格，示意用 12/11），沒有資料就「—」 */
+  let pin = '';
+  if (v.only && !v.tracked) {
+    const S = SEC[v.only], x = IND[v.only] || { code: v.only, name: v.only };
+    const k = S && S.tiles ? sectorStats({ tiles: hmTiles(S, v.tileMode, v.top) }, v.tileMode) : null;
+    pin = row(S && S.tiles ? S : x, k, '—', true, true) + '<div class="hs-sep" role="separator"></div>';
+  }
+  return { head: '', body: `<div class="hs" id="hs">${pin}${list.map(({ s, k }, i) => row(s, k, i + 1, false, v.only === s.code)).join('')}<p class="m3 sm">${TXT.avg}</p></div>` };
+};
+R['h-detail'] = (c) => {
+  const ui = c.ui, v = hmView(c);
+  let q = ui.hm.sel ? Q[ui.hm.sel] : null;
+  /* v5：篩選中，選取的股票不在那個板塊 → 取消選取 */
+  if (v.only && (!q || q.sector !== v.only)) { const x = IND[v.only]; return { head: '', body: `<p class="empty">${esc(SX.detail(x ? x.name : v.only))}</p>` }; }
+  if (!q) return { head: '', body: '<p class="empty">點一個方塊看個股資訊；雙擊直接到看盤</p>' };
+  const mode = v.only ? v.tileMode : v.mode;
+  const sec = SEC[q.sector], eod = mode === 'eod';
+  const top = `<div class="hd1"><b class="sym">${q.sym}</b><span class="mu">${esc(q.name)}</span>${st('', sec ? sec.name : '')}${!eod && q.state === 'stale' ? dsStale(q.updated.slice(0, 5)) : ''}</div>`;
+  let px;
+  if (eod) px = `<div class="hpx num ${dir(q.eodPct)}">${pf(q.eodClose)}</div><div class="num ${dir(q.eodPct)} hchg">${arw(q.eodPct)} ${sg(q.eodChg, decs(q.eodChg))}（${pc(q.eodPct)}）</div>`;
+  else if (q.state === 'nodata') px = `<div class="hpx num m3">—</div><div class="m3 hchg">${q.reason}</div>`;
+  else {
+    const lim = q.level === 'ul' || q.level === 'dl';
+    px = `<div class="hpx num ${dir(q.pct)}">${lim ? `<span class="lim ${q.level}">${pf(q.price)}</span> <span class="limt">${q.level === 'ul' ? '漲停' : '跌停'}</span>` : pf(q.price)}</div><div class="num ${dir(q.pct)} hchg">${arw(q.pct)} ${sg(q.chg, decs(q.chg))}（${pc(q.pct)}）</div>`;
+  }
+  const kv = eod ? [['收盤', pf(q.eodClose)], ['漲跌', sg(q.eodChg, decs(q.eodChg))], ['昨收', pf(fix(q.eodClose - q.eodChg))], [`成交值（${SCEN[ui.scen].td || '12/11'}）`, nf(q.tv, 1) + ' 億'], ['漲停價', pf(limitUp(fix(q.eodClose - q.eodChg), q.etf))], ['跌停價', pf(limitDn(fix(q.eodClose - q.eodChg), q.etf))]]
+    : [['昨收', pf(q.prev)], ['開盤', pf(q.open)], ['最高', pf(q.high)], ['最低', pf(q.low)], ['成交量', q.vol == null ? '—' : nf(q.vol) + ' 張'], ['成交值（12/11）', nf(q.tv, 1) + ' 億'], ['漲停價', pf(q.lu)], ['跌停價', pf(q.ld)], ['更新時間', q.updated ? `${q.updated}<small class="m3">（${q.age} 秒前）</small>` : '—']];
+  const inW = WATCH.includes(q.sym);
+  return { head: '', body: `<div class="hd">${top}${px}<dl class="hkv">${kv.map(([k, v]) => `<div><dt>${k}</dt><dd class="num">${v}</dd></div>`).join('')}</dl>${eod ? '<p class="m3 sm">盤後資料只有收盤價、漲跌與成交值</p>' : ''}</div><div class="hdb${c.mobile ? ' tall' : ''}"><a class="btn pri" href="#index.php?symbol=${q.sym}" data-go="看盤 ${q.sym}" data-fk="hd-go">到看盤 ${q.sym} ›</a><button type="button" class="btn" data-act="watch" data-v="${q.sym}" data-fk="hd-w">${inW ? '★ 已在自選' : '☆ 加入自選'}</button></div>` };
+};
+R['h-status'] = (c) => {
+  const ui = c.ui, sc = SCEN[ui.scen], mode = hmMode(ui), rule = hmRule(ui, c.mobile), it = [];
+  const staleN = HM_SECTORS.reduce((a, s) => a + hmTiles(s, 'live').filter((q) => q.state === 'stale').length, 0);
+  const area = mode === 'eod' ? TXT.sizeDay(sc.td || '12/11') : rule === 'equal' ? TXT.sizeEqual : TXT.sizePrev('12/11');
+  if (sc.engine === 'down') return { head: '', body: `<p class="hst dng">⚠ ${TXT.down}，方塊停在 ${sc.last}</p>` };
+  const tag = (t, open) => `<span class="st ${open ? 'pt' : 'cl'}">${t}</span>`;
+  if (mode === 'eod') {
+    if (sc.session === 'holiday') { it.push(tag(sessTag(sc, sc.td), false)); it.push(TXT.holiday(sc.holiday, sc.next)); }
+    else if (sc.session === 'pre') it.push(tag(sessTag(sc, sc.td), false));
+    else { it.push(tag(sessTag(sc, '12/11'), sc.session === 'open')); it.push('今天（12/14）的盤後資料約 14:30 後匯入，目前顯示 12/11'); }
+    it.push(TXT.eod(sc.td || '12/11')); it.push(TXT.noOtc); it.push(TXT.top(hmTop(ui, c.mobile))); it.push(area);
+    if (sc.engine === 'inline') it.push(TXT.inline);
+  } else {
+    it.push(tag(sc.closed ? '收盤' : '盤中', !sc.closed));
+    it.push(`<span class="num">${sc.closed ? '最後報價' : '最新報價'} ${sc.last || '—'}</span>`);
+    if (sc.closed) it.push(sc.basis === 'fugle_close' ? TXT.closeFugle : TXT.closeLast);
+    it.push(TXT.reps(HM_SECTORS.length, HM_PER)); it.push(TXT.round(roundOf(sc)));
+    if (!sc.closed && staleN) it.push(`<span class="warn">延遲 ${staleN} 檔</span>`);
+    if (!c.mobile) it.push(area);
+    it.push(TXT.noOtc);
+    if (sc.engine === 'inline') it.push(TXT.inline);
+  }
+  return { head: '', body: `<p class="hst">${it.map((x) => `<span class="it">${x}</span>`).join('')}<span class="it">${info('hstatus', '資料狀態說明')}</span></p>` };
+};
+/* ---------- H7 板塊搜尋（art-spec 2-7 v5；Josh 的 N1） ---------- */
+R['h-search'] = (c) => {
+  const ui = c.ui, v = hmView(c), f = v.only ? (IND[v.only] || { code: v.only, name: v.only, tracked: v.tracked }) : null, sx = ui.hm.sx || {};
+  const val = sx.q != null ? sx.q : f ? `${f.code} ${f.name}` : '';
+  const chip = f ? `<span class="sx-chip" title="${esc(`篩選中：${f.code} ${f.name}（${f.tracked ? '追蹤中' : '未追蹤'}）`)}"><span class="k">篩選中</span><span class="num c">${f.code}</span><b class="n">${esc(f.name)}</b><span class="sx-badge${f.tracked ? '' : ' un'}">${f.tracked ? '追蹤中' : '未追蹤'}</span></span><button type="button" class="btn" data-act="sx-clear" data-fk="sxclr" aria-label="清除板塊篩選，回到全部追蹤板塊">清除</button>` : '';
+  let line, link = '', title = null;
+  const sc = SCEN[ui.scen] || SCEN.open, nT = ui.trackedN != null ? ui.trackedN : HM_TRACKED.size;
+  if (sx.miss) line = SX.missLine(sx.miss);
+  else if (sx.bad && !f) line = SX.badCode; /* 網址 ?sector= 不合法或不存在（tech 2.9.1 第 5 點） */
+  else if (!f) line = SX.hint;
+  else if (!f.tracked && v.mode === 'live') { const u = SX.untracked(!!sc.closed, nT); line = u.line; title = u.title; link = go(u.link, 'settings.php#sectors'); }
+  else if (v.mode === 'eod') { const S = SEC[f.code], n = S && S.total ? S.total : 0; line = v.top && n > v.top ? SX.eod(f.name, v.top) : SX.eodAll(f.name, n); } /* PM r4-4：top = 0 或產業總檔數 ≤ top（API others = null）→「全部 {n} 檔」，{n}＝sectors[0].count */
+  else line = SX.live(f.name, HM_PER);
+  return { head: '', body: `<div class="sx"><div class="sx1"><label for="sxq">板塊搜尋</label><input id="sxq" class="sxq" data-fk="sxq" type="text" role="combobox" autocomplete="off" spellcheck="false" placeholder="產業名稱或代碼" value="${esc(val)}" aria-autocomplete="list" aria-controls="sxl" aria-expanded="false" aria-describedby="sx2"><button type="button" class="btn pri" data-act="sx-go" data-fk="sxgo"${val.trim() ? '' : ' disabled'}>確認</button>${chip}</div><p class="sx2" id="sx2" title="${esc(title || line)}"><span class="t">${esc(line)}</span>${link}</p></div>` };
+};
+function renderEl(id, ctx) { return R[id](ctx); }
+
+const API = { ROW, GAP, COLS, GRID, MAX_H, MAX_Y, MAX_N, MAX_ITEMS, PAGES, DEVN, ELEMENTS, EL, NO_HEAD, REQUIRED, DEFAULTS, isN, nNum, known, codeOf, nameOf, pageIds, blankLimit, minSize, defaultSize, defaultLayout, copyL,
+  hit, resolve, sortL, sameL, overlaps, mapSearchNote, validateDoc, applyDoc, nextFreeN, cloneState, defaultState, restoreState, exportDoc, formatDoc,
+  nf, sg, pc, pf, dir, arw, esc, tick, roundTick, limitUp, limitDn, levelOf, LEVELS, LEVEL_LABEL,
+  SECTORS, SEC, DS_SECTORS, HM_SECTORS, HM_PER, HM_TRACKED, UNTRACKED, INDUSTRIES, IND, industrySuggest, industryList, sxListHtml, sxNorm, industryPick, SX, hmTiles, hmSecs, hmView, PHASE1_SKIP, DS_MAX, DSG, dsGeom, dsLabel, dsCount, perSector, txw, Q, ACC, EQ, equityRange, equityGeom, RANGES, ORDERS, WATCH, RECENT, RATE, SCEN, TXT, sectorStats, allocGroups,
+  squarify, layoutHeatmap, shownTiles, tileLabel, tileAria, hmMode, hmRule, hmTop, suggest, popText, R, renderEl, NDR, staleNote, roundOf };
+G.StockTCore = API;
+if (typeof module !== 'undefined' && module.exports) module.exports = API;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+<script id="ui">
+(function () {
+'use strict';
+const C = window.StockTCore;
+const $ = (s) => document.querySelector(s);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+/* v5（art-spec v5、PM r3）：預設版面＝Josh 的桌機版面、新增 H7 板塊搜尋、h-map／h-sectors 最小尺寸變大；舊 key（v1～v3）不讀 */
+const KEY = 'stockt-dash-layout-v5', ROW = C.ROW, GAP = C.GAP;
+/* 手機版暫不開發（Josh 12-13）：寬度固定桌機，手機切換停用 */
+const MOBILE_OFF = true;
+const root = document.documentElement;
+const reduce = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
+const SCHEMES = ['gold', 'night', 'sea', 'paper', 'neon'];
+const PAGE_N = { dashboard: '儀表板', heatmap: '熱力圖' }, DEV_N = { desktop: '桌機', mobile: '手機' };
+
+/* ---------- 狀態（讀取失敗就用預設） ---------- */
+const attrTheme = root.getAttribute('data-theme');
+let raw = null;
+try { raw = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { raw = null; }
+if (!raw || typeof raw !== 'object' || Array.isArray(raw)) raw = {};
+let S;
+try { S = C.restoreState(raw.data); } catch (e) { S = C.defaultState(); }
+const pref = {
+  page: raw.page === 'heatmap' ? 'heatmap' : 'dashboard',
+  mode: MOBILE_OFF ? 'desktop' : raw.mode === 'mobile' || raw.mode === 'desktop' ? raw.mode : (innerWidth < 700 ? 'mobile' : 'desktop'),
+  scheme: SCHEMES.includes(raw.scheme) ? raw.scheme : 'gold',
+  theme: attrTheme === 'light' || attrTheme === 'dark' ? attrTheme : raw.theme === 'light' || raw.theme === 'dark' ? raw.theme : (matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'),
+  preview: false };
+root.setAttribute('data-scheme', pref.scheme);
+root.setAttribute('data-theme', pref.theme);
+const ui = { eqRange: '1m', allocMode: 'stock', ordTab: 'open', scen: 'open', scq: '', dsN: 7, hm: { mode: null, sector: null, size: null, top: null, view: 'map', sel: '2330', sx: { q: null, miss: null } }, sxFail: false, sxLoad: false };
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify({ v: 5, page: pref.page, mode: pref.mode, scheme: pref.scheme, theme: pref.theme, data: S })); } catch (e) { /* 無痕或停用儲存：照常操作，只是不保存 */ }
+}
+const cols = () => C.COLS[pref.mode];
+const cur = () => S.layouts[pref.page][pref.mode];
+const hist = [];
+function snapshot() { hist.push({ page: pref.page, mode: pref.mode, s: C.cloneState(S) }); if (hist.length > 60) hist.shift(); }
+function commit(items) { snapshot(); S.layouts[pref.page][pref.mode] = C.sortL(items); changed(); }
+function changed() { save(); draw(); updateJSON(); }
+
+/* ---------- DOM ---------- */
+const grid = $('#grid'), ph = $('#ph'), frame = $('#frame'), libB = $('#libB'), lib = $('#lib'), ghost = $('#ghost');
+const pop = $('#pop'), tip = $('#tip'), sugg = $('#sugg'), toastEl = $('#toast');
+const nodes = new Map(), lastCtx = new Map();
+let drag = null;
+const geo = () => { const cu = (grid.clientWidth + GAP) / cols(); grid.style.setProperty('--cu', cu + 'px'); return { cu, ru: ROW + GAP }; };
+function place(el, o) { const { cu, ru } = geo(); el.style.left = o.x * cu + 'px'; el.style.top = o.y * ru + 'px'; el.style.width = o.w * cu - GAP + 'px'; el.style.height = o.h * ru - GAP + 'px'; }
+const ro = new ResizeObserver((es) => { for (const e of es) { const w = e.target.closest('.w'); if (w) queue(w.dataset.id); } });
+const pend = new Set(); let raf = 0;
+function queue(id) { pend.add(id); if (!raf) raf = requestAnimationFrame(() => { raf = 0; const ids = [...pend]; pend.clear(); ids.forEach(renderOne); }); }
+function mk(id) {
+  const isN = C.isN(id), code = C.codeOf(id), name = C.nameOf(id), nohead = C.NO_HEAD.has(id);
+  const el = document.createElement('section');
+  el.className = 'w' + (nohead ? ' nohead' : '') + (isN ? ' blank' : '');
+  el.dataset.id = id;
+  el.setAttribute('aria-label', `${code} ${name}`);
+  const cls = isN ? 'note' : nohead ? 'nh' : id === 'h-map' ? 'map hm-map' : id === 'h-detail' ? 'det' : '';
+  el.innerHTML = `<header class="wh" tabindex="0" aria-label="${code} ${name}，拖拉可移動；方向鍵移動，Shift＋方向鍵調大小，Delete 刪除"><span class="no">${code}</span><b>${name}</b>${nohead ? '<span class="nh">實際無標題列</span>' : ''}<span class="hx"></span><span class="pos num"></span><button class="x" type="button" aria-label="刪除 ${code} ${name}" title="刪除">×</button></header><div class="wb ${cls}"></div><span class="rz" aria-hidden="true" title="拖曳調整大小"></span>`;
+  const wb = el.querySelector('.wb');
+  if (isN) {
+    wb.innerHTML = `<label class="sr-only" for="note-${id}">${id} 備註</label><textarea id="note-${id}" data-note="${id}" placeholder="想在這裡放什麼？例：大盤指數、新聞、交易筆記…（會一起匯出）"></textarea><p>空白區塊：先佔位置，備註寫給實作的人看。</p>`;
+    wb.querySelector('textarea').value = (S.notes[id] && S.notes[id].text) || '';
+  }
+  grid.insertBefore(el, ph); nodes.set(id, el);
+  if (!isN) ro.observe(wb);
+  return el;
+}
+function show(items, skip) {
+  for (const o of items) { const el = nodes.get(o.id) || mk(o.id); if (o.id !== skip) place(el, o); el.querySelector('.pos').textContent = `x${o.x} y${o.y} · ${o.w}×${o.h}`; }
+  for (const [id, el] of nodes) if (!items.some((o) => o.id === id)) { const wb = el.querySelector('.wb'); ro.unobserve(wb); el.remove(); nodes.delete(id); lastCtx.delete(id); }
+  const { ru } = geo(), r = items.reduce((m, o) => Math.max(m, o.y + o.h), 0) + (drag ? 8 : 1);
+  grid.style.height = Math.max(8, r) * ru - GAP + 'px';
+  let em = grid.querySelector('.empty');
+  if (!items.length && !em) { em = document.createElement('p'); em.className = 'empty'; em.textContent = '這個版面是空的：從元件庫拖元素進來，或按「加回」。'; grid.appendChild(em); }
+  else if (items.length && em) em.remove();
+}
+function clearNodes() { for (const [id, el] of nodes) { ro.unobserve(el.querySelector('.wb')); el.remove(); } nodes.clear(); lastCtx.clear(); }
+function ctxOf(id) {
+  const el = nodes.get(id); if (!el) return null;
+  const wb = el.querySelector('.wb'), cs = getComputedStyle(wb);
+  const w = Math.max(0, Math.floor(wb.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)));
+  const h = Math.max(0, Math.floor(wb.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)));
+  return { w, h, mobile: pref.mode === 'mobile', ui, hasDetail: cur().some((o) => o.id === 'h-detail') };
+}
+function renderOne(id) {
+  const el = nodes.get(id); if (!el || C.isN(id)) return;
+  const ctx = ctxOf(id); if (!ctx) return;
+  const wb = el.querySelector('.wb'), hx = el.querySelector('.hx');
+  const ae = document.activeElement; let fk = null;
+  if (ae && el.contains(ae) && ae.dataset && ae.dataset.fk) fk = ae.dataset.fk;
+  let r;
+  try { r = C.renderEl(id, ctx); } catch (e) { r = { head: '', body: '<p class="empty">示意畫面出錯</p>' }; if (window.console) console.error(e); }
+  hx.innerHTML = r.head; wb.innerHTML = r.body;
+  lastCtx.set(id, ctx);
+  if (fk) { const t = el.querySelector(`[data-fk="${CSS.escape(fk)}"]`); if (t) { if (id === 'h-search') sxQuiet = true; t.focus({ preventScroll: true }); sxQuiet = false; } }
+  if (id === 'h-search' && !sxl.hidden) { /* 下拉開著時重畫（例：寬度變了）：新的輸入框接回 combobox 狀態 */
+    const n = el.querySelector('.sxq'); if (n) { sxInput = n; n.setAttribute('aria-expanded', 'true'); if (sxIdx >= 0) n.setAttribute('aria-activedescendant', 'sx-' + sxIdx); }
+  }
+}
+function renderPage() { for (const id of nodes.keys()) renderOne(id); }
+
+/* ---------- 元件庫 ---------- */
+let libOpen = false;
+function renderLib() {
+  const page = pref.page, ids = C.pageIds(page), on = new Set(cur().map((o) => o.id)), dv = DEV_N[pref.mode];
+  const placed = ids.filter((id) => on.has(id)).length;
+  const card = (id) => {
+    const m = C.minSize(id, pref.mode), code = C.codeOf(id), name = C.nameOf(id), here = on.has(id);
+    return `<div class="card ${here ? 'on' : 'off'}${C.PHASE1_SKIP.has(id) ? ' p1' : ''}" data-id="${id}"><span class="gr" aria-hidden="true"></span><span class="no">${code}</span><div class="tx"><b>${name}</b><span>${here ? '已放置' : '未放置'} · ${dv}最小 ${m.w}×${m.h}${C.REQUIRED.has(id) ? ' · 必含' : ''}${C.PHASE1_SKIP.has(id) ? ' · <em class="p1">第一階段不做</em>' : ''}</span></div>${here ? '' : `<div class="acts"><button type="button" class="mini" data-add="${id}" aria-label="加回 ${code} ${name}${C.PHASE1_SKIP.has(id) ? '（第一階段不做）' : ''}">加回</button></div>`}</div>`;
+  };
+  const notes = Object.keys(S.notes).filter((id) => S.notes[id].page === page).sort((a, b) => C.nNum(a) - C.nNum(b));
+  const ncard = (id) => {
+    const here = on.has(id), t = (S.notes[id].text || '').trim();
+    return `<div class="card ${here ? 'on' : 'off'}" data-id="${id}"><span class="gr" aria-hidden="true"></span><span class="no">${id}</span><div class="tx"><b>空白區塊</b><span>${here ? '已放置' : '未放置'}${t ? ' · ' + C.esc(t.slice(0, 18)) + (t.length > 18 ? '…' : '') : ' · 沒有備註'}</span></div><div class="acts">${here ? '' : `<button type="button" class="mini" data-add="${id}" aria-label="加回 ${id}">加回</button>`}<button type="button" class="mini dg" data-deln="${id}" aria-label="刪除 ${id}（兩種寬度都移除，備註也刪掉）">刪除</button></div></div>`;
+  };
+  libB.innerHTML = `<h2>${PAGE_N[page]}元素</h2><p class="cnt">${dv}版面已放 ${placed}／${ids.length} 個；被刪的可拖回畫布或按「加回」</p><div class="cards">${ids.map(card).join('')}</div>
+<h2>空白區塊</h2><p class="cnt">佔位置用，裡面可寫備註；最小 2×2</p><div class="cards">${notes.map(ncard).join('')}</div><button type="button" class="btn addn" id="addN">＋ 新增空白區塊</button>`;
+  $('#libTT').textContent = `元件庫・${PAGE_N[page]}已放 ${placed}／${ids.length}${notes.length ? `・空白 ${notes.length}` : ''}`;
+}
+$('#libT').onclick = () => { libOpen = !libOpen; lib.classList.toggle('closed', !libOpen); $('#libT').setAttribute('aria-expanded', libOpen); };
+
+function tools() {
+  $('#pgD').setAttribute('aria-pressed', pref.page === 'dashboard'); $('#pgH').setAttribute('aria-pressed', pref.page === 'heatmap');
+  $('#mDesk').setAttribute('aria-pressed', pref.mode === 'desktop'); $('#mMob').setAttribute('aria-pressed', pref.mode === 'mobile');
+  $('#mMob').disabled = MOBILE_OFF;
+  $('#thD').setAttribute('aria-pressed', pref.theme === 'dark'); $('#thL').setAttribute('aria-pressed', pref.theme === 'light');
+  $('#scheme').value = pref.scheme;
+  $('#undo').disabled = !hist.length;
+  $('#preview').setAttribute('aria-pressed', pref.preview);
+  $('#appTheme').textContent = pref.theme === 'light' ? '深色' : '淺色';
+  document.querySelectorAll('#appbar [data-nav]').forEach((a) => { if (a.dataset.nav === pref.page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  $('#feedDown').hidden = ui.scen !== 'down';
+  $('#dsNL').hidden = pref.page !== 'dashboard';
+  $('#sxFailL').hidden = pref.page !== 'heatmap'; $('#sxFail').value = ui.sxFail ? 'fail' : ui.sxLoad ? 'load' : 'ok';
+}
+function draw() { frame.classList.toggle('mob', pref.mode === 'mobile'); show(cur()); renderLib(); tools(); }
+function setPage(p) { if (pref.page === p) return; closeFloats(); pref.page = p; save(); clearNodes(); draw(); }
+function setMode(m) { if (MOBILE_OFF && m === 'mobile') { toast('手機版暫不開發（Josh 12-13），只排桌機版面'); return; } if (pref.mode === m) return; closeFloats(); pref.mode = m; ui.hm.size = null; ui.hm.top = null; save(); clearNodes(); draw(); }
+function setTheme(t) { pref.theme = t; root.setAttribute('data-theme', t); save(); tools(); }
+const sizeOf = (id) => C.defaultSize(pref.page, id, pref.mode);
+function flash(id) { const el = nodes.get(id); if (!el) return; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); el.scrollIntoView({ block: 'nearest', behavior: reduce() ? 'auto' : 'smooth' }); }
+function addEl(id) {
+  if (cur().length >= C.MAX_ITEMS) { toast(`這份版面已有 ${C.MAX_ITEMS} 個方塊，先刪掉一些再加回`); return; }
+  const s = sizeOf(id), items = cur().map((o) => ({ ...o })), y = items.reduce((m, o) => Math.max(m, o.y + o.h), 0);
+  items.push({ id, x: 0, y, w: Math.min(s.w, cols()), h: s.h }); commit(C.resolve(items)); flash(id);
+  toast(`已加回 ${C.codeOf(id)} ${C.nameOf(id)}${C.PHASE1_SKIP.has(id) ? '（第一階段不做，Josh 版面未放）' : ''}`);
+}
+function addBlank() {
+  /* 一頁最多 blankLimit 個空白區塊（每份版面不超過 MAX_ITEMS）；編號找沒用過的，N1–N999（技術總監 P-5、P-6） */
+  const lim = C.blankLimit(pref.page), have = Object.keys(S.notes).filter((k) => S.notes[k].page === pref.page).length;
+  if (have >= lim) { toast(`${PAGE_N[pref.page]}的空白區塊已達上限（最多 ${lim} 個），先刪掉不用的再新增`); return; }
+  const id = C.nextFreeN(S);
+  if (!id) { toast('空白區塊編號 N1–N999 都用完了'); return; }
+  snapshot();
+  S.nextN = Math.min(C.nNum(id) + 1, C.MAX_N);
+  S.notes[id] = { page: pref.page, text: '' };
+  for (const dev of ['desktop', 'mobile']) {
+    const L = S.layouts[pref.page][dev], y = L.reduce((m, o) => Math.max(m, o.y + o.h), 0);
+    S.layouts[pref.page][dev] = C.sortL(C.resolve([...L, { id, x: 0, y, w: 4, h: 3 }]));
+  }
+  changed(); flash(id);
+  const ta = nodes.get(id) && nodes.get(id).querySelector('textarea'); if (ta) ta.focus({ preventScroll: true });
+  toast(`已新增 ${id}（放在版面最下面）`);
+}
+function deleteBlank(id) {
+  if (!S.notes[id]) return;
+  snapshot();
+  const page = S.notes[id].page;
+  for (const dev of ['desktop', 'mobile']) S.layouts[page][dev] = C.resolve(S.layouts[page][dev].filter((o) => o.id !== id));
+  delete S.notes[id];
+  changed(); toast(`已刪除 ${id}，按「復原」可還原`);
+}
+function removeEl(id) {
+  commit(C.resolve(cur().filter((o) => o.id !== id)));
+  const code = C.codeOf(id), name = C.nameOf(id);
+  toast(C.REQUIRED.has(id) ? `已刪除 ${code} ${name}（必含元素，實作時會保留）` : C.isN(id) ? `已從${DEV_N[pref.mode]}版面拿掉 ${id}，備註還在元件庫` : `已刪除 ${code} ${name}，可從元件庫加回`);
+}
+let tt; function toast(t) { toastEl.textContent = t; toastEl.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => toastEl.classList.remove('on'), 2600); }
+
+/* ---------- 拖拉（沿用舊引擎：格線吸附、碰撞推開） ---------- */
+function start(e, type, id) {
+  e.preventDefault(); closeFloats();
+  const base = cur().map((o) => ({ ...o })), o = base.find((i) => i.id === id);
+  drag = { type, id, sx: e.clientX, sy: e.clientY, sY: scrollY, base, o: o ? { ...o } : null, pv: base, t: null, moved: false };
+  if (type !== 'new') nodes.get(id).classList.add('act');
+  grid.classList.add('drag'); geo();
+  /* 在視窗外放開也收得到 pointerup（技術總監 P-7）；拖拉中 .w 與元件庫卡片不會被重建，可以安全 capture */
+  try { if (e.target && e.target.setPointerCapture && e.pointerId !== undefined) e.target.setPointerCapture(e.pointerId); } catch (err) { /* 不支援就靠下面的 buttons 檢查 */ }
+  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', cancel); addEventListener('blur', cancel);
+}
+function move(e) {
+  if (!drag) return;
+  if (e.pointerType === 'mouse' && e.buttons === 0) { up(); return; } /* 滑鼠已經放開（例如在視窗外放開）就結束拖拉 */
+  const { cu, ru } = geo(), c = cols(), dx = e.clientX - drag.sx, dy = e.clientY - drag.sy + (scrollY - drag.sY); let t = null;
+  if (e.clientY > innerHeight - 36) scrollBy(0, 14); else if (e.clientY < 36) scrollBy(0, -14);
+  if (drag.type === 'move') {
+    const o = drag.o, el = nodes.get(drag.id);
+    t = { ...o, x: clamp(Math.round(o.x + dx / cu), 0, c - o.w), y: Math.max(0, Math.round(o.y + dy / ru)) };
+    el.style.left = o.x * cu + dx + 'px'; el.style.top = Math.max(0, o.y * ru + dy) + 'px';
+  } else if (drag.type === 'size') {
+    const o = drag.o, m = C.minSize(o.id, pref.mode), mw = Math.min(m.w, c - o.x), el = nodes.get(drag.id);
+    t = { ...o, w: clamp(Math.round(o.w + dx / cu), mw, c - o.x), h: clamp(Math.round(o.h + dy / ru), m.h, C.MAX_H) };
+    el.style.width = clamp(o.w * cu - GAP + dx, mw * cu - GAP, (c - o.x) * cu - GAP) + 'px';
+    el.style.height = clamp(o.h * ru - GAP + dy, m.h * ru - GAP, C.MAX_H * ru - GAP) + 'px';
+  } else {
+    ghost.style.left = e.clientX + 'px'; ghost.style.top = e.clientY + 'px';
+    if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+    drag.moved = true; ghost.hidden = false;
+    const r = grid.getBoundingClientRect();
+    if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 30 && e.clientY <= r.bottom + 60) {
+      const s = sizeOf(drag.id), w = Math.min(s.w, c);
+      t = { id: drag.id, w, h: s.h, x: clamp(Math.round((e.clientX - r.left) / cu - w / 2), 0, c - w), y: Math.max(0, Math.floor((e.clientY - r.top) / ru)) };
+    }
+  }
+  drag.t = t; drag.pv = t ? C.resolve(drag.base, t) : drag.base;
+  if (t) { place(ph, drag.pv.find((o) => o.id === t.id)); ph.style.display = 'block'; } else ph.style.display = 'none';
+  show(drag.type === 'new' ? drag.pv.filter((o) => o.id !== drag.id) : drag.pv, drag.id);
+}
+function end() {
+  removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel); removeEventListener('blur', cancel);
+  ph.style.display = 'none'; ghost.hidden = true; grid.classList.remove('drag');
+  if (drag && drag.type !== 'new') { const el = nodes.get(drag.id); if (el) el.classList.remove('act'); }
+  const d = drag; drag = null; return d;
+}
+function up() { const d = end(); if (!d) return; if (d.t && !C.sameL(d.pv, d.base)) { commit(d.pv); if (d.type === 'new') { flash(d.id); toast(`已加回 ${C.codeOf(d.id)} ${C.nameOf(d.id)}`); } } else show(cur()); }
+function cancel() { end(); show(cur()); }
+
+grid.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || drag || pref.preview) return;
+  const w = e.target.closest('.w'); if (!w) return;
+  if (e.target.classList.contains('rz')) { start(e, 'size', w.dataset.id); return; }
+  const h = e.target.closest('.wh');
+  if (h && !e.target.closest('button,a,input,select,textarea,label')) start(e, 'move', w.dataset.id);
+});
+grid.addEventListener('keydown', (e) => {
+  const h = e.target; if (!h.classList || !h.classList.contains('wh') || pref.preview) return;
+  const id = h.parentNode.dataset.id;
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeEl(id); return; }
+  const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!k) return;
+  e.preventDefault();
+  const items = cur(), o = { ...items.find((i) => i.id === id) }, c = cols(), m = C.minSize(id, pref.mode);
+  if (e.shiftKey) { o.w = clamp(o.w + k[0], Math.min(m.w, c - o.x), c - o.x); o.h = clamp(o.h + k[1], m.h, C.MAX_H); }
+  else if (k[1]) {
+    const others = items.filter((i) => i.id !== id && i.x < o.x + o.w && o.x < i.x + i.w);
+    if (k[1] < 0) { const a = others.filter((i) => i.y < o.y).sort((p, q) => q.y - p.y)[0]; o.y = a ? a.y : 0; }
+    else { const b = others.filter((i) => i.y > o.y).sort((p, q) => p.y - q.y)[0]; if (!b) return; o.y = b.y + 1; }
+  } else o.x = clamp(o.x + k[0], 0, c - o.w);
+  const nx = C.resolve(items, o); if (C.sameL(nx, items)) return;
+  commit(nx); const el = nodes.get(id); if (el) el.querySelector('.wh').focus();
+});
+const previewHint = () => toast('預覽中不能改版面；再按一次「預覽實際畫面」回到編輯');
+libB.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || drag || pref.preview) return; /* 預覽模式停用元件庫（技術總監 P-8） */
+  const c = e.target.closest('.card'); if (!c || !c.classList.contains('off') || e.target.closest('button')) return;
+  if (cur().length >= C.MAX_ITEMS) { toast(`這份版面已有 ${C.MAX_ITEMS} 個方塊，先刪掉一些再加回`); return; }
+  if (e.pointerType !== 'mouse' && !e.target.closest('.gr')) return;
+  ghost.textContent = `${C.codeOf(c.dataset.id)} ${C.nameOf(c.dataset.id)}`; ghost.style.left = e.clientX + 'px'; ghost.style.top = e.clientY + 'px';
+  start(e, 'new', c.dataset.id);
+});
+libB.addEventListener('click', (e) => {
+  if (pref.preview) { if (e.target.closest('[data-add],[data-deln],#addN')) previewHint(); return; }
+  const a = e.target.closest('[data-add]'); if (a) { addEl(a.dataset.add); return; }
+  const d = e.target.closest('[data-deln]'); if (d) { deleteBlank(d.dataset.deln); return; }
+  if (e.target.closest('#addN')) { addBlank(); return; }
+  const c = e.target.closest('.card.on'); if (c) flash(c.dataset.id);
+});
+
+/* ---------- 示意畫面的互動 ---------- */
+const goToast = (what) => toast(`示意：實際會開啟「${what}」`);
+let lastTap = { sym: null, t: 0 };
+function tilesEl() { const m = nodes.get('h-map'); return m ? [...m.querySelectorAll('.hm-tile[data-sym]')] : []; }
+function selectSym(sym) {
+  ui.hm.sel = sym;
+  for (const t of tilesEl()) { if (t.dataset.sym === sym) { t.setAttribute('aria-current', 'true'); } else t.removeAttribute('aria-current'); }
+  if (sym) roving(sym);
+  renderOne('h-detail');
+}
+function roving(sym) { for (const t of tilesEl()) t.tabIndex = t.dataset.sym === sym ? 0 : -1; }
+function tileClick(sym) {
+  const now = performance.now(), dbl = lastTap.sym === sym && now - lastTap.t < 350;
+  lastTap = { sym, t: now };
+  const hasDetail = cur().some((o) => o.id === 'h-detail');
+  if (!hasDetail) { goToast(`看盤 ${sym}`); return; }
+  if (dbl) { goToast(`看盤 ${sym}`); return; }
+  selectSym(sym);
+}
+/* 篩選板塊（art-spec 2-8：h-search、h-toolbar 晶片、h-map 區頭、h-sectors 列共用一個狀態 ui.hm.sector） */
+const sxLive = $('#sxlive');
+function announce(t) { sxLive.textContent = ''; setTimeout(() => { sxLive.textContent = t; }, 30); }
+function setFilter(code) {
+  const x = code ? C.IND[code] : null;
+  ui.hm.sector = x ? x.code : null; ui.hm.sx = { q: null, miss: null, bad: false };
+  /* 選取的股票不在篩選的板塊 → 取消選取（2-5） */
+  if (ui.hm.sector && ui.hm.sel && C.Q[ui.hm.sel] && C.Q[ui.hm.sel].sector !== ui.hm.sector) ui.hm.sel = null;
+  closeSx(); renderPage();
+  announce(x ? C.SX.applied(x.name) : C.SX.cleared);
+}
+function zoom(code) {
+  if (code === 'ind') { toast('示意資料只有 7 個追蹤板塊；實際盤後會列出全部上市產業（每產業前 10 檔）'); return; }
+  setFilter(code === 'all' || ui.hm.sector === code ? null : code);
+}
+grid.addEventListener('click', (e) => {
+  const x = e.target.closest('.wh .x'); if (x) { removeEl(x.closest('.w').dataset.id); return; }
+  const pb = e.target.closest('[data-pop]'); if (pb) { togglePop(pb); return; }
+  const tile = e.target.closest('.hm-tile[data-sym]');
+  if (tile && tile.closest('.wb.map')) { e.preventDefault(); tileClick(tile.dataset.sym); return; }
+  const actEl = e.target.closest('[data-act]');
+  if (actEl && actEl.tagName !== 'SELECT' && actEl.tagName !== 'FORM') {
+    const act = actEl.dataset.act, v = actEl.dataset.v;
+    if (actEl.tagName === 'A') e.preventDefault();
+    switch (act) {
+      case 'eq-range': ui.eqRange = v; renderOne('d-equity'); return;
+      case 'alloc': ui.allocMode = v; renderOne('d-alloc'); return;
+      case 'ord': ui.ordTab = v; renderOne('d-orders'); return;
+      case 'cancel': toast(`示意：實際會先問「確定取消 ${v} 這筆委託？」`); return;
+      case 'recent': goToast(`看盤 ${v}`); return;
+      case 'watch': toast('示意：實際會加入或移出自選股'); return;
+      case 'hm-mode': ui.hm.mode = v; if (v === 'live' && ui.hm.sector === 'ind') ui.hm.sector = null; renderPage(); return;
+      case 'hm-sector': zoom(v); return;
+      case 'sx-go': sxApply(actEl.closest('.sx').querySelector('.sxq')); return;
+      case 'sx-clear': { setFilter(null); focusSx(); return; }
+      case 'hm-view': ui.hm.view = v; renderPage(); return;
+      case 'skip': { const r = grid.querySelector('.hs-row'); if (r) r.focus(); else toast('版面上沒有 H4 板塊排行'); return; }
+    }
+  }
+  const a = e.target.closest('a[href^="#"]');
+  if (a) { e.preventDefault(); goToast(a.dataset.go || a.textContent.trim()); }
+});
+grid.addEventListener('change', (e) => {
+  const s = e.target;
+  /* art-spec 4.1（T2-A10）：手機切到會讓方塊 < 40×40 的設定時，出一次 toast（不佔 H6 的行） */
+  const smallHint = () => { if (pref.mode === 'mobile') toast(C.TXT.small); };
+  if (s.matches('select[data-act="hm-size"]')) { ui.hm.size = s.value; renderPage(); if (s.value === 'sqrt') smallHint(); return; }
+  if (s.matches('select[data-act="hm-top"]')) { ui.hm.top = +s.value; renderPage(); if (ui.hm.top !== 9) smallHint(); return; }
+  if (s.matches('.tb select')) toast('示意：這份示意資料只有一種');
+});
+grid.addEventListener('submit', (e) => {
+  const f = e.target.closest('form[data-act-form="shortcut"]'); if (!f) return;
+  e.preventDefault();
+  const v = f.querySelector('.scq').value.trim(), act = sugg.querySelector('[aria-selected="true"]');
+  if (act && !sugg.hidden) { goToast(`看盤 ${act.dataset.sym}`); closeSugg(); return; }
+  if (!v) { toast('先輸入代號或名稱，例：2330'); return; }
+  const m = C.suggest(v);
+  if (m.length) goToast(`看盤 ${m[0].sym}`); else toast(`找不到「${v}」`);
+  closeSugg();
+});
+grid.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.matches('textarea[data-note]')) { const id = t.dataset.note; if (S.notes[id]) { S.notes[id].text = t.value.slice(0, 1000); save(); debJSON(); } return; }
+  if (t.matches('.scq')) { ui.scq = t.value; openSugg(t); return; }
+  if (t.matches('.sxq')) { ui.hm.sx = { q: t.value, miss: null, bad: false }; const b = t.closest('.sx').querySelector('[data-act="sx-go"]'); if (b) b.disabled = !t.value.trim(); sxLine(t); openSx(t); }
+});
+grid.addEventListener('focusin', (e) => { if (!sxQuiet && e.target.matches && e.target.matches('.sxq') && !e.target.value.trim()) openSx(e.target); });
+grid.addEventListener('focusout', (e) => { if (e.target.matches && e.target.matches('textarea[data-note]')) renderLib(); if (e.target.matches && e.target.matches('.scq')) setTimeout(() => { if (!sugg.contains(document.activeElement)) closeSugg(); }, 150); if (e.target.matches && e.target.matches('.sxq')) setTimeout(() => { if (document.activeElement !== e.target) closeSx(); }, 150); });
+/* 熱力圖鍵盤（art-spec 5） */
+grid.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if (t.matches && t.matches('.scq')) { suggKey(e, t); return; }
+  if (t.matches && t.matches('.sxq')) { sxKey(e, t); return; }
+  if (e.key === 'Escape' && t.closest && t.closest('.wb.map')) {
+    if (ui.hm.sel && t.matches('.hm-tile')) { e.preventDefault(); const s = t.dataset.sym; selectSym(null); roving(s); return; }
+    if (ui.hm.sector) { e.preventDefault(); setFilter(null); return; }
+  }
+  if (!t.matches || !t.matches('.wb.map .hm-tile[data-sym]')) return;
+  const sym = t.dataset.sym, all = tilesEl();
+  const hasDetail = cur().some((o) => o.id === 'h-detail');
+  if (e.key === 'Enter') { e.preventDefault(); goToast(`看盤 ${sym}`); return; }
+  if (e.key === ' ') { e.preventDefault(); if (hasDetail) selectSym(sym); else goToast(`看盤 ${sym}`); return; }
+  const rc = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  let next = null;
+  const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (k) {
+    const p = rc(t); let best = Infinity;
+    for (const o of all) { if (o === t) continue; const q = rc(o), dx = q.x - p.x, dy = q.y - p.y; if (k[0] && Math.sign(dx) !== k[0]) continue; if (k[1] && Math.sign(dy) !== k[1]) continue; const d = Math.hypot(dx, dy) + (k[0] ? Math.abs(dy) : Math.abs(dx)) * 1.5; if (d < best) { best = d; next = o; } }
+  } else if (e.key === 'Home' || e.key === 'End') { const same = all.filter((o) => o.dataset.sec === t.dataset.sec); next = e.key === 'Home' ? same[0] : same[same.length - 1]; }
+  else if (e.key === 'PageUp' || e.key === 'PageDown') {
+    const secs = [...new Set(all.map((o) => o.dataset.sec))], i = secs.indexOf(t.dataset.sec), j = clamp(i + (e.key === 'PageDown' ? 1 : -1), 0, secs.length - 1);
+    next = all.find((o) => o.dataset.sec === secs[j]);
+  } else return;
+  e.preventDefault();
+  if (next) { roving(next.dataset.sym); next.focus(); }
+});
+/* 方塊提示（桌機指標） */
+grid.addEventListener('pointermove', (e) => {
+  if (drag) return;
+  const t = e.target.closest && e.target.closest('.hm-tile[data-sym]');
+  if (t && e.pointerType === 'mouse' && t.closest('.wb.map')) { showTileTip(t.dataset.sym, e.clientX, e.clientY); return; }
+  const svg = e.target.closest && e.target.closest('svg.eq');
+  if (svg) { eqHover(svg, e); return; }
+  hideTip();
+});
+grid.addEventListener('pointerleave', hideTip);
+function placeTip(x, y) { const r = tip.getBoundingClientRect(); let l = x + 14, t = y + 16; if (l + r.width > innerWidth - 8) l = x - r.width - 14; if (t + r.height > innerHeight - 8) t = y - r.height - 12; tip.style.left = Math.max(8, l) + 'px'; tip.style.top = Math.max(8, t) + 'px'; }
+function showTileTip(sym, x, y) {
+  const q = C.Q[sym], eod = C.hmMode(ui) === 'eod';
+  const pct = eod ? q.eodPct : q.pct, px = eod ? q.eodClose : q.price;
+  tip.innerHTML = `<b>${q.sym} ${C.esc(q.name)}</b><br>${eod ? '收盤' : '現價'} <span class="num ${C.dir(pct)}">${C.pf(px)}</span>　<span class="num ${pct == null ? 'm3' : C.dir(pct)}">${pct == null ? '—' : C.arw(pct) + C.pc(pct)}</span><br>成交值（12/11） <span class="num">${C.nf(q.tv, 1)} 億</span><br>${!eod && q.state === 'stale' ? `<span class="warn">${C.TXT.staleTitle(q.updated)}</span>` : !eod && q.state === 'nodata' ? `<span class="m3">沒資料：${q.reason}</span>` : `更新 <span class="num">${eod ? '12/11 盤後' : q.updated}</span>`}`;
+  tip.hidden = false; placeTip(x, y);
+}
+function eqHover(svg, e) {
+  const ctx = lastCtx.get('d-equity'); if (!ctx) return;
+  const g = C.equityGeom(ctx), r = svg.getBoundingClientRect(), mx = e.clientX - r.left;
+  let bi = 0, bd = Infinity; g.pts.forEach((p, i) => { const d = Math.abs(g.X(i) - mx); if (d < bd) { bd = d; bi = i; } });
+  const p = g.pts[bi], line = svg.querySelector('.xh');
+  if (line) { line.setAttribute('x1', g.X(bi)); line.setAttribute('x2', g.X(bi)); line.setAttribute('visibility', 'visible'); }
+  const d = p.e - C.ACC.initial_cash;
+  tip.innerHTML = `<b>${p.now ? '今天（盤中）' : p.d.replace(/-/g, '/')}</b><br>總資產 <span class="num">${C.nf(p.e)}</span><br>相對起始 <span class="num ${C.dir(d)}">${C.sg(d)}</span>${p.partial ? '<br><span class="m3">有 1 檔用的是收盤前最後報價</span>' : ''}`;
+  tip.hidden = false; placeTip(e.clientX, e.clientY);
+}
+function hideTip() { tip.hidden = true; const l = grid.querySelector('svg.eq .xh'); if (l) l.setAttribute('visibility', 'hidden'); }
+/* ⓘ 浮層 */
+let popBtn = null;
+function togglePop(b) {
+  if (popBtn === b && !pop.hidden) { closePop(); return; }
+  closePop();
+  pop.innerHTML = C.popText(b.dataset.pop, { ...ui, mobile: pref.mode === 'mobile' }).map((p) => `<p>${C.esc(p)}</p>`).join('');
+  pop.hidden = false; popBtn = b; b.setAttribute('aria-expanded', 'true');
+  const r = b.getBoundingClientRect(), pr = pop.getBoundingClientRect();
+  let l = r.left, t = r.bottom + 6; if (l + pr.width > innerWidth - 8) l = innerWidth - 8 - pr.width; if (t + pr.height > innerHeight - 8) t = r.top - pr.height - 6;
+  pop.style.left = Math.max(8, l) + 'px'; pop.style.top = Math.max(8, t) + 'px';
+}
+function closePop() { if (popBtn) popBtn.setAttribute('aria-expanded', 'false'); popBtn = null; pop.hidden = true; }
+/* 快速前往看盤的下拉建議（position:fixed 掛在 body） */
+let suggIdx = -1, suggInput = null;
+function openSugg(inp) {
+  suggInput = inp; const list = C.suggest(inp.value); suggIdx = -1;
+  if (!inp.value.trim()) { closeSugg(); return; }
+  sugg.innerHTML = list.length ? list.map((q, i) => `<li role="option" id="sg-${i}" data-sym="${q.sym}" aria-selected="false"><b class="num">${q.sym}</b><span class="mu">${C.esc(q.name)}</span></li>`).join('') : `<li class="none" role="option" aria-disabled="true">找不到「${C.esc(inp.value.trim())}」</li>`;
+  const r = inp.getBoundingClientRect(); sugg.style.left = r.left + 'px'; sugg.style.top = r.bottom + 4 + 'px'; sugg.style.width = Math.max(220, r.width) + 'px';
+  sugg.hidden = false; inp.setAttribute('aria-expanded', 'true');
+}
+function closeSugg() { sugg.hidden = true; suggIdx = -1; if (suggInput) { suggInput.setAttribute('aria-expanded', 'false'); suggInput.removeAttribute('aria-activedescendant'); } }
+function suggKey(e, inp) {
+  const items = [...sugg.querySelectorAll('li[data-sym]')];
+  if (e.key === 'Escape') { closeSugg(); return; }
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length && !sugg.hidden) {
+    e.preventDefault(); suggIdx = (suggIdx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items.forEach((li, i) => li.setAttribute('aria-selected', String(i === suggIdx))); inp.setAttribute('aria-activedescendant', 'sg-' + suggIdx);
+  }
+}
+sugg.addEventListener('mousedown', (e) => e.preventDefault());
+sugg.addEventListener('click', (e) => { const li = e.target.closest('li[data-sym]'); if (li) { goToast(`看盤 ${li.dataset.sym}`); closeSugg(); } });
+/* ---------- H7 板塊搜尋的建議清單（art-spec 2-7：position:fixed 掛在 body；焦點一直留在輸入框） ---------- */
+const sxl = $('#sxl');
+let sxIdx = -1, sxInput = null, sxQuiet = false;
+function focusSx() { const n = grid.querySelector('.sxq'); if (!n) return null; sxQuiet = true; n.focus({ preventScroll: true }); sxQuiet = false; return n; }
+function sxLine(inp) { /* 打字時把「沒結果」那句收回（第 2 列不重畫整個元素，焦點不跳） */
+  const p = inp.closest('.sx').querySelector('.sx2 .t'); if (!p || !p.dataset.miss) return;
+  renderOne('h-search'); const n = focusSx(); if (n) n.setSelectionRange(n.value.length, n.value.length);
+}
+function openSx(inp) { /* 第一次聚焦（空字串）也打開：全部 35 個產業、追蹤中在前（tech 2.9.1） */
+  sxInput = inp; sxIdx = -1;
+  const sc = C.SCEN[ui.scen] || C.SCEN.open;
+  sxl.innerHTML = C.sxListHtml(inp.value, { active: ui.hm.sector, live: C.hmMode(ui) === 'live' && !sc.closed, fail: ui.sxFail, loading: ui.sxLoad && !ui.sxFail });
+  const r = inp.getBoundingClientRect(); sxl.style.left = r.left + 'px'; sxl.style.top = r.bottom + 4 + 'px'; sxl.style.width = Math.max(280, r.width) + 'px';
+  sxl.hidden = false; inp.setAttribute('aria-expanded', 'true'); inp.removeAttribute('aria-activedescendant');
+}
+function closeSx() { sxl.hidden = true; sxIdx = -1; if (sxInput && sxInput.isConnected) { sxInput.setAttribute('aria-expanded', 'false'); sxInput.removeAttribute('aria-activedescendant'); } }
+/* 讀取失敗後重打一次（示意：重打一定成功，「H7 產業清單」選單回到正常）。篩選不變；下拉換成結果 */
+function sxRetry(inp) { ui.sxFail = false; ui.sxLoad = false; tools(); if (inp) openSx(inp); announce(C.SX.retried); }
+function sxApply(inp, code) {
+  if (!inp) return;
+  const selLi = !sxl.hidden && sxIdx >= 0 ? sxl.querySelectorAll('li[data-code], li[data-retry]')[sxIdx] : null;
+  if (ui.sxFail) { /* art 2-7 錯誤列：選到錯誤列按 Enter（或點它）＝只重打一次；沒選列時按確認／Enter＝立刻重打一次，成功就照 Enter 規則套用 */
+    sxRetry(inp); if (selLi && selLi.dataset.retry) return;
+    if (!inp.value.trim()) return;
+  }
+  const act = code || (selLi && selLi.dataset.code ? selLi.dataset.code : null);
+  const x = C.industryPick(inp.value, act);
+  if (!x) { /* 沒結果（或超過 20 字）：篩選不變，第 2 列換成沒結果／太長的句子 */
+    const q = inp.value.trim(); if (!q) return;
+    ui.hm.sx = { q: inp.value, miss: q }; closeSx(); renderOne('h-search');
+    const p = grid.querySelector('.sx2 .t'); if (p) p.dataset.miss = '1';
+    announce(C.SX.missLine(q)); return;
+  }
+  setFilter(x.code);
+  focusSx();
+}
+function sxKey(e, inp) {
+  const items = () => [...sxl.querySelectorAll('li[data-code], li[data-retry]')];
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (sxl.hidden) openSx(inp);
+    const it = items(); if (!it.length) return;
+    sxIdx = (sxIdx + (e.key === 'ArrowDown' ? 1 : -1) + it.length + (sxIdx < 0 && e.key === 'ArrowUp' ? 1 : 0)) % it.length;
+    it.forEach((li, i) => li.setAttribute('aria-selected', String(i === sxIdx))); inp.setAttribute('aria-activedescendant', 'sx-' + sxIdx);
+    it[sxIdx].scrollIntoView({ block: 'nearest' }); return;
+  }
+  if (e.key === 'Enter') { if (e.isComposing || e.keyCode === 229) return; e.preventDefault(); sxApply(inp); return; }
+  if (e.key === 'Escape') {
+    e.preventDefault(); e.stopPropagation();
+    if (!sxl.hidden) { closeSx(); return; }
+    if (ui.hm.sector) { setFilter(null); focusSx(); return; }
+    if (inp.value) { inp.value = ''; ui.hm.sx = { q: null, miss: null }; renderOne('h-search'); }
+    return;
+  }
+  if (e.key === 'Tab') closeSx();
+}
+sxl.addEventListener('mousedown', (e) => e.preventDefault());
+sxl.addEventListener('click', (e) => {
+  if (e.target.closest('li[data-retry]')) { sxRetry(grid.querySelector('.sxq')); return; }
+  const li = e.target.closest('li[data-code]'); if (li) sxApply(grid.querySelector('.sxq'), li.dataset.code);
+});
+function closeFloats() { closePop(); closeSugg(); closeSx(); hideTip(); }
+document.addEventListener('click', (e) => { if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('[data-pop]')) closePop(); });
+addEventListener('scroll', () => { closePop(); closeSugg(); closeSx(); }, { passive: true });
+$('#wrap').addEventListener('scroll', () => { closePop(); closeSugg(); closeSx(); hideTip(); }, { passive: true });
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!pop.hidden) { const b = popBtn; closePop(); if (b) b.focus(); }
+  if (!$('#confirm').hidden) hideConfirm();
+  hideTip();
+});
+
+/* ---------- 工具列 ---------- */
+$('#pgD').onclick = () => setPage('dashboard'); $('#pgH').onclick = () => setPage('heatmap');
+$('#mDesk').onclick = () => setMode('desktop'); $('#mMob').onclick = () => setMode('mobile');
+if (MOBILE_OFF) { $('#mMob').disabled = true; $('#mMob').title = '手機版暫不開發（Josh 12-13）'; }
+$('#thD').onclick = () => setTheme('dark'); $('#thL').onclick = () => setTheme('light');
+$('#appTheme').onclick = () => setTheme(pref.theme === 'light' ? 'dark' : 'light');
+$('#scheme').onchange = (e) => { pref.scheme = SCHEMES.includes(e.target.value) ? e.target.value : 'gold'; root.setAttribute('data-scheme', pref.scheme); save(); };
+$('#preview').onclick = () => { pref.preview = !pref.preview; document.body.classList.toggle('preview', pref.preview); tools(); toast(pref.preview ? '預覽：拿掉編輯把手，無標題列元素照實際樣子；再按一次回到編輯' : '回到編輯'); };
+$('#undo').onclick = () => {
+  const h = hist.pop(); if (!h) return;
+  S = h.s; const sw = h.page !== pref.page || h.mode !== pref.mode;
+  pref.page = h.page; pref.mode = h.mode; if (sw) clearNodes();
+  for (const [id, el] of nodes) if (C.isN(id)) { const ta = el.querySelector('textarea'); if (ta && S.notes[id]) ta.value = S.notes[id].text; }
+  changed(); toast('已復原');
+};
+$('#appbar').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-nav]');
+  if (a) { e.preventDefault(); if (a.dataset.nav === 'dashboard' || a.dataset.nav === 'heatmap') setPage(a.dataset.nav); else goToast(a.textContent.trim()); return; }
+  const g = e.target.closest('[data-go]'); if (g) goToast(g.dataset.go);
+});
+const scenSel = $('#scen');
+scenSel.innerHTML = Object.entries(C.SCEN).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
+scenSel.value = ui.scen;
+/* 示意控制：D7 板塊數（只改示意畫面，不存、不進 JSON） */
+const dsNSel = $('#dsN');
+dsNSel.innerHTML = Array.from({ length: C.DS_MAX + 1 }, (_, i) => `<option value="${i}">${i === 0 ? '0（沒有追蹤板塊）' : i}</option>`).join('');
+dsNSel.value = String(C.DS_MAX);
+dsNSel.onchange = () => { const n = parseInt(dsNSel.value, 10); ui.dsN = Number.isInteger(n) ? Math.min(C.DS_MAX, Math.max(0, n)) : C.DS_MAX; renderOne('d-sectors'); };
+/* 示意控制：H7 產業清單讀取失敗（只在熱力圖頁出現；不存、不進 JSON）。重試會成功 */
+const sxFailSel = $('#sxFail');
+sxFailSel.onchange = () => { ui.sxFail = sxFailSel.value === 'fail'; ui.sxLoad = sxFailSel.value === 'load'; const n = grid.querySelector('.sxq'); if (n && !sxl.hidden) openSx(n); };
+scenSel.onchange = () => { ui.scen = C.SCEN[scenSel.value] ? scenSel.value : 'open'; ui.hm.mode = null; if (ui.hm.sector === 'ind') ui.hm.sector = null; renderPage(); tools(); };
+/* 重設（畫面內確認） */
+function showConfirm() {
+  const blanks = cur().filter((o) => C.isN(o.id)).length;
+  $('#confirmT').textContent = `把「${PAGE_N[pref.page]}・${DEV_N[pref.mode]}」重設成 art-spec 的預設版面（Josh 排定的桌機版面）？只動這一份，另一頁不變。${blanks ? `這份版面上的 ${blanks} 個空白區塊會收回元件庫（備註保留）。` : ''}按「復原」可以還原。`;
+  $('#confirm').hidden = false; $('#confirmOk').focus();
+}
+function hideConfirm() { $('#confirm').hidden = true; $('#reset').focus(); }
+$('#reset').onclick = showConfirm;
+$('#confirmNo').onclick = hideConfirm;
+$('#confirmOk').onclick = () => { $('#confirm').hidden = true; commit(C.defaultLayout(pref.page, pref.mode)); $('#reset').focus(); toast(`已重設「${PAGE_N[pref.page]}・${DEV_N[pref.mode]}」`); };
+
+/* ---------- 版面 JSON ---------- */
+const jsonOut = $('#jsonOut'), jsonIn = $('#jsonIn'), copyMsg = $('#copyMsg'), applyMsg = $('#applyMsg'), errs = $('#errs');
+function updateJSON() { jsonOut.value = C.formatDoc(C.exportDoc(S)); }
+let dj; function debJSON() { clearTimeout(dj); dj = setTimeout(updateJSON, 200); }
+$('#copy').onclick = () => {
+  const fallback = () => { jsonOut.focus(); jsonOut.select(); copyMsg.textContent = '瀏覽器不讓我直接複製，文字已選取，請按 Ctrl＋C（Mac 按 ⌘＋C）。'; };
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) { fallback(); return; }
+    navigator.clipboard.writeText(jsonOut.value).then(() => { copyMsg.textContent = '已複製'; toast('已複製版面 JSON'); }, fallback);
+  } catch (e) { fallback(); }
+};
+$('#apply').onclick = () => {
+  errs.innerHTML = ''; applyMsg.textContent = '';
+  const showErr = (list) => { const max = 30; errs.innerHTML = list.slice(0, max).map((s) => `<li>${C.esc(s)}</li>`).join('') + (list.length > max ? `<li>還有 ${list.length - max} 個問題</li>` : ''); applyMsg.textContent = '沒有套用，請修正下面的問題。'; };
+  const txt = jsonIn.value.trim();
+  if (!txt) { showErr(['貼上框是空的']); return; }
+  let o; try { o = JSON.parse(txt); } catch (e) { showErr(['JSON 格式有誤：' + e.message]); return; }
+  /* 以「套用後的整體」驗證：傳整個目前狀態（技術總監 P-2）；任何意外都回錯誤清單，不讓例外跑到 console（P-1） */
+  let res, r;
+  try { res = C.validateDoc(o, S); if (res.ok) r = C.applyDoc(S, res); } catch (e) { showErr(['JSON 內容有問題：' + (e && e.message ? e.message : String(e))]); return; }
+  if (!res.ok) { showErr(res.errors); return; }
+  snapshot();
+  S = r.state;
+  for (const [id, el] of nodes) if (C.isN(id)) { const ta = el.querySelector('textarea'); if (ta && S.notes[id]) ta.value = S.notes[id].text; }
+  const parts = [];
+  for (const p of Object.keys(res.layouts)) for (const d of Object.keys(res.layouts[p])) parts.push(`${PAGE_N[p]}・${DEV_N[d]}`);
+  changed();
+  /* 貼回 final-layout.json（N1 是 Josh 的板塊搜尋備註）：≥ 6×2 已在 validateDoc 換成 H7、位置不變；太小保留為空白區塊（PM r3-3、技術 r5 E5） */
+  const sn = res.searchNote, noH7 = res.layouts.heatmap && res.layouts.heatmap.desktop && !res.layouts.heatmap.desktop.some((x) => x.id === 'h-search');
+  const h7Msg = sn && sn.mapped ? `熱力圖 ${sn.id}（板塊搜尋備註）已換成 H7 板塊搜尋，位置與大小不變（PM r3-3）。`
+    : sn && sn.small ? `熱力圖 ${sn.id} 比 H7 板塊搜尋的最小 6×2 小，保留為空白區塊；可從元件庫加回 H7。`
+    : noH7 ? '熱力圖桌機沒有 H7 板塊搜尋（Josh 的 N1 已規格化為 H7），可從元件庫加回 H7。' : '';
+  applyMsg.textContent = `已套用：${parts.join('、')}${res.notes ? '、備註' : ''}。${r.adjusted.length ? `${r.adjusted.join('、')} 有重疊或上方空格，已自動推開、往上靠。` : ''}${h7Msg}`;
+  toast('已套用 JSON');
+};
+
+/* ---------- 外部改深淺（看稿 App 設 data-theme）時同步 ---------- */
+new MutationObserver(() => { const t = root.getAttribute('data-theme'); if ((t === 'light' || t === 'dark') && t !== pref.theme) { pref.theme = t; save(); tools(); } }).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+new ResizeObserver(() => { if (!drag) show(cur()); }).observe(grid);
+/* 進頁網址 ?sector=24（d-sectors 欄頭連結）：兩位數字且存在才篩選、切到熱力圖；不合法或不存在 → 不篩選，h-search 第 2 列「找不到這個產業代碼」。篩選不存 */
+{ /* 壞編碼（例 ?sector=%E0，decodeURIComponent 丟例外）也一樣：切到熱力圖、第 2 列「找不到這個產業代碼」（tech 2.9.1 第 5 點，PM r4-7） */
+  let raw = null; try { raw = (typeof location !== 'undefined' && location && typeof location.search === 'string') ? location.search : ''; } catch (e) { raw = ''; }
+  const m = /[?&]sector=([^&#]*)/.exec(raw || '');
+  if (m) {
+    let v = null; try { v = decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { v = null; }
+    pref.page = 'heatmap';
+    if (v != null && /^\d{2}$/.test(v) && C.IND[v]) ui.hm.sector = v; else ui.hm.sx = { q: null, miss: null, bad: true };
+  }
+}
+draw(); updateJSON();
+})();
+</script>
+</body>
+</html>
