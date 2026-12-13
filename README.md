@@ -16,15 +16,18 @@ Git 的結構和 XAMPP 一樣：`htdocs/stock/` → `C:\xampp\htdocs\stock\`，`
 
 ```
 htdocs/stock/
-  home.php             入口首頁（未登入時 index.php 導到這裡）
+  home.php             入口首頁（未登入時導到這裡）
+  dashboard.php        儀表板（登入後首頁）
   index.php            看盤主頁（版面引擎 + 模組）
+  heatmap.php          板塊熱力圖（?sector=代碼 只看一個板塊）
   login.php  register.php（邀請碼）  logout.php  settings.php（富果金鑰、板塊、重設資金、邀請碼、變更密碼）
   admin.php            管理頁（管理員：產生與停用邀請碼、看使用者）
   config/default-layout.json   預設版面（電腦、手機各一份）
   api/
     _bootstrap.php  _auth.php  _layout.php  _market.php（行情函式庫）  _trade.php（撮合）  _ws.php（WebSocket 用戶端）
-    _history.php（往前載入舊 K 線）  _drawings.php（畫線）
+    _history.php（往前載入舊 K 線）  _drawings.php（畫線）  _engine.php（行情引擎）  _dashboard.php（儀表板、熱力圖）  _page.php（共用頁首）
     quote.php  candles.php  watchlist.php  orders.php  positions.php  layout.php  drawings.php
+    heatmap.php  status.php  sectors.php  symbols.php  equity.php
   assets/js/
     api.js  store.js  poller.js  util.js  layout.js  kchart.js  trading.js  indicators.js  app.js
     modules/  quote  orderbook  timeframe  chart  indicator  order  account  positions  orders  watchlist
@@ -71,9 +74,9 @@ tests/   *_test.php（PHP）、indicators.test.js、theme_test.js、drawing_test
 > 晚上想測撮合：`config.php` 設 `'force_market_open' => true`（任何時間都能模擬下單；免安裝版預設就是 true）。
 > 國定休市日：寫在 `config.php` 的 `holidays`（不收單、不撮合）。
 
-## 資料表（16 張＋4 張輔助）
+## 資料表（17 張＋4 張輔助）
 
-帳號 `users`、`invite_codes`、`user_layouts`；行情 `symbols`、`sectors`、`user_sectors`、`daily_value`、`quote_cache`、`candles`；自選股 `watchlist`；模擬交易 `sim_accounts`、`orders`、`fills`、`positions`；紀錄 `trade_notes`（期末不做介面）；畫線 `drawings`。
+帳號 `users`、`invite_codes`、`user_layouts`；行情 `symbols`、`sectors`、`user_sectors`、`daily_value`、`quote_cache`、`candles`；自選股 `watchlist`；模擬交易 `sim_accounts`、`orders`、`fills`、`positions`；紀錄 `trade_notes`（期末不做介面）；畫線 `drawings`；資產快照 `equity_snapshots`。
 輔助：`worker_requests`（畫面上要哪些資料）、`history_requests`（往前載入要補的舊 K 線）、`api_calls`（每人富果呼叫計數）、`app_state`（worker 心跳、各檔資料起點等）。
 
 金額存整數元、數量一律存**股**（例外：`quote_cache` 的量與五檔 size 是富果的「張」，API 回傳 `units` 標明）、`quote_cache` 與 `candles` 依 `user_id` 分開（富果不允許把行情給別人）；證交所的公開日 K 存在 `user_id = 0` 共用。
@@ -127,6 +130,17 @@ K 線圖上方工具列：線段、水平線、矩形、斐波那契回撤、日
 - 資料狀態：worker 停止 → 頁面頂端整條橫幅；報價延遲 → 「延遲 · HH:MM 更新」；沒有富果金鑰 → 代號旁「模擬行情」。正常時不顯示「即時」。
 - 負號用「−」，漲跌帶 ▲▼，價格小數位跟升降單位走。
 
+## 儀表板與板塊熱力圖（只做桌機）
+
+規格在 [`docs/dashboard/`](docs/dashboard/)（`handoff.md` 先讀；`tech-spec.md`、`art-spec.md` v5.2）。登入後先到儀表板；頁首導覽「儀表板｜看盤｜熱力圖｜設定」（`api/_page.php`）。兩頁用 Josh 定的固定版面（`config/default-layout-dashboard.json`、`default-layout-heatmap.json`，唯讀、裝置固定 desktop）。
+
+- **儀表板**（8 個元素）：帳戶概覽（含今日損益、預估賣出成本）、資產走勢（`equity_snapshots`，交易日 14:35 後每人一筆）、快速前往看盤、市場與資料狀態、持倉摘要、持股配置、追蹤板塊（等距展開、最多 7 欄）、自選股。
+- **熱力圖**（7 個元素）：板塊搜尋（h-search，篩選單一產業）、工具列、資料狀態、熱力圖（兩層 squarified treemap，`assets/js/treemap.js`）、個股資訊、板塊排行、色階圖例。盤中＝追蹤板塊的代表股（富果輪詢）；盤後＝證交所收盤的全部上市成分股；盤中篩選未追蹤板塊顯示前一交易日收盤（不多用富果）。
+- **追蹤板塊上限 7**：每板塊代表股 min(10, ⌊50÷板塊數⌋)，總數 ≤ 50，一輪秒數和原本差不多；worker 實測一輪秒數（延遲門檻 max(120, 2×一輪)）。
+- **休市日**：證交所開休市表（每天匯入、只加不刪）∪ `config.php` holidays ∪ 當天判定休市（富果報價全不是今天、或 16:00 後證交所仍是舊資料、或管理頁「今天休市」）。國定假日不再輪詢、不收單。
+- **產業別**：證交所上市公司基本資料（`t187ap03_L`）每天補進 `symbols.industry_code`（沒有富果金鑰也有板塊成分股）。
+- API：`heatmap.php`（`mode`、`sectors`、`scope`、`size`、`top`、`date`、`summary`）、`status.php`、`sectors.php?q=`、`symbols.php?q=`、`equity.php?range=`；全部只讀本機資料庫，不呼叫富果、證交所。
+
 ## 入口網站
 
 `home.php`（首頁）、`login.php`、`register.php` 依美術總監的入口網站設計：共用頁首（sticky）與報價跑馬燈，版面片段在 `api/_entry.php`，樣式 `assets/css/entry.css`，互動 `assets/js/entry.js`。大字 STOCKT 用自架的 Archivo 900（`assets/fonts/`，只有拉丁字母，SIL OFL 1.1）。
@@ -175,6 +189,12 @@ node tests/indicators.test.js
 node tests/theme_test.js        # 五套 × 深淺的對比、沒有寫死的色碼、圖表色票與 CSS 一致
 node tests/drawing_test.js      # 日期與價格範圍的統計文字
 php tests/admin_test.php     # 管理員、產生與停用邀請碼、變更密碼
+php tests/heatmap_test.php   # 熱力圖：盤中／盤後／篩選／未追蹤／參數錯誤、色階、面積、7 板塊
+php tests/sectors_test.php   # 產業搜尋、代號搜尋、HTTP 401／405／400、設定頁 7 個板塊
+php tests/status_test.php    # 時段、三種休市來源、臨時休市、實測一輪、status.php
+php tests/equity_test.php    # 今日損益、預估賣出成本、資產快照、equity.php
+node tests/treemap.test.js      # treemap 排版
+node tests/h-search.test.js     # h-search 句子、aria-label、網址參數
 php tests/entry_test.php     # 跑馬燈資料（收盤日、漲跌、股票清單、模擬資料後備、STOCK_DAY_ALL 匯入）、模擬行情以收盤為基準、首頁輸出
 php tests/history_test.php   # 往前載入（快取、分頁、資料起點、補資料佇列）、畫線存取與權限
 cd tests && npm install && cd .. && php tests/worker_test.php   # 用假富果伺服器跑真的 worker（WebSocket、優先順序、上限、金鑰錯誤）

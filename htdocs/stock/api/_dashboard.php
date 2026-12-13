@@ -574,7 +574,7 @@ function heatmap_payload(int $uid, array $q): array
             }
         }
         $scope = $summary ? 'reps' : ($modeReason === 'untracked' ? 'all' : (($q['scope'] ?? 'all') === 'reps' ? 'reps' : 'all'));
-        $useCodes = $allSectors ? array_keys(sector_names()) : ($codes ?? $trackedCodes);
+        $useCodes = $allSectors ? array_map('strval', array_keys(sector_names())) : ($codes ?? $trackedCodes); // 數字字串鍵會被 PHP 轉成整數
         $topUse = $top ?? ($allSectors ? EOD_TOP_ALL_DEFAULT : EOD_TOP_DEFAULT);
         if ($scope === 'reps') {
             $topUse = 0;

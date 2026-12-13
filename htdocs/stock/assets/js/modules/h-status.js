@@ -1,4 +1,13 @@
-/* h-status 資料狀態（art 2-6、tech 2.8）：一段 12px 文字，依優先順序排；ⓘ 浮層放額度與延遲說明。篩選不加句。 */
+/* h-status 資料狀態（art 2-6、tech 2.8）：一段 12px 文字，依優先順序排；ⓘ 浮層放額度與延遲說明。篩選不加句。
+   HStatusText 是純函式（tests/h-search.test.js 在 node 裡測）。 */
+(function (root) {
+  'use strict';
+  /** ⓘ 要不要接「每板塊減為 n 檔」：（universe = reps 或 mode_reason = untracked）且 per_sector < 10（tech 2.8、v5.2） */
+  const perSectorReduced = (d) => (d.universe === 'reps' || d.mode_reason === 'untracked') && d.per_sector !== null && d.per_sector < 10;
+  const api = { perSectorReduced };
+  if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
+  root.HStatusText = api;
+
 Modules.register('h-status', {
   title: '資料狀態',
   header: false,
@@ -49,7 +58,7 @@ Modules.register('h-status', {
       if (st.engine === 'inline') items.push(el('span', {}, '未開啟行情程式：分頁在背景時不會更新'));
       items.push(D.info(() => {
         const l = [];
-        if ((d.universe === 'reps' || d.mode_reason === 'untracked') && d.per_sector < 10) l.push(`追蹤超過 5 個板塊時，每板塊減為 ${d.per_sector} 檔，總數維持 50 檔內，更新速度不變`);
+        if (perSectorReduced(d)) l.push(`追蹤超過 5 個板塊時，每板塊減為 ${d.per_sector} 檔，總數維持 50 檔內，更新速度不變`);
         l.push('富果免費方案每分鐘 60 次，本站保留餘裕只用 55 次；自選與持倉最多占 20 次，其餘輪流更新代表股。');
         l.push(d.round_seconds && 2 * d.round_seconds >= 120 ? `延遲＝超過 ${d.stale_after} 秒（2 輪）沒更新。` : '延遲＝超過 120 秒沒更新。');
         l.push('盤後資料每天約 14:30 後由證交所匯入一次。');
@@ -63,3 +72,4 @@ Modules.register('h-status', {
     return { destroy: off };
   },
 });
+})(typeof window !== 'undefined' ? window : globalThis);

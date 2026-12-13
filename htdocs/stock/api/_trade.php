@@ -476,6 +476,7 @@ function today_pnl(int $uid, int $cashNow, int $equityNow, array $positions, arr
     $missing = [];
     $openEquity = $cashOpen;
     foreach ($sharesOpen as $s => $sh) {
+        $s = (string)$s; // 代號當陣列鍵會被 PHP 轉成整數
         if ($sh <= 0) {
             continue;
         }
