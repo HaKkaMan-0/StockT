@@ -242,6 +242,6 @@ tools/make-zip.sh
 tools/make-portable-zip.sh stockt teacher
 ```
 
-`make-portable-zip.sh` 產生免安裝版 `dist/stockt.zip`：網站資料夾加上已建好的 `data/`，裡面有隨機 `app_key`、隨機檔名的資料庫、管理員和 10 組邀請碼，`force_market_open` 開啟。管理員密碼和邀請碼寫在 `dist/stockt-帳號.txt`，不放進 zip，另外交給老師。第三個參數 `--market-hours` 會改成只在交易時間能下單。
+`make-portable-zip.sh` 產生免安裝版 `dist/stockt.zip`：網站資料夾加上已建好的 `data/`，裡面有隨機 `app_key`、隨機檔名的資料庫、管理員和 10 組邀請碼，`force_market_open` 開啟。管理員密碼和邀請碼寫在 `dist/stockt-帳號.txt`，不放進 zip，另外交給老師。打包時會抓一次證交所 STOCK_DAY_ALL 放進資料庫（首頁跑馬燈，老師電腦不用網路），收盤日期寫在帳號檔；連不到證交所時用瀏覽器另存 `https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL` 的 JSON，加 `--twse-json=檔案`。抓不到又沒檔案會停下來，加 `--allow-mock-ticker` 才會用模擬資料打包。`--market-hours` 會改成只在交易時間能下單。zip 最上層有「給老師的說明.txt」。
 
 `make-pdf.js` 把這份 `INSTALL.md` 轉成 `dist/安裝手冊.pdf`（內嵌 Noto Sans TC 字型）。`make-zip.sh` 產生 `dist/StockT-日期.zip`：Git 追蹤的 `htdocs/`、`stock_data/`（程式、`schema.sql`、`config.example.php`）、`README.md` 加上 `安裝手冊.pdf`；不含 `.git`、`tests/`、`config.php`、資料庫或任何金鑰。改了 `INSTALL.md` 要先重產 PDF，否則 `make-zip.sh` 會停下來提醒。
