@@ -118,4 +118,17 @@ check('跑馬燈標「收盤價（日期）」', str_contains($out, '收盤價�
 check('訪客看到登入／註冊', str_contains($out, 'href="login.php">登入') && str_contains($out, '用邀請碼註冊'), true);
 check('資料 JSON 跳脫 <（防 </script> 注入）', !preg_match('#<script type="application/json" id="tkData">[^<]*<[^/]#', $out), true);
 
+echo "程式碼：雙引號字串裡變數後面直接接中文（PHP 會把中文當成變數名稱的一部分）\n";
+$bad = [];
+$files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(__DIR__ . '/../htdocs'));
+foreach (array_merge(iterator_to_array($files), [new SplFileInfo(__DIR__ . '/../stock_data/seed.php'), new SplFileInfo(__DIR__ . '/../stock_data/worker.php')]) as $file) {
+    if ($file->getExtension() !== 'php') continue;
+    foreach (token_get_all(file_get_contents($file->getPathname())) as $tok) {
+        if (is_array($tok) && in_array($tok[0], [T_ENCAPSED_AND_WHITESPACE, T_VARIABLE], true) && $tok[0] === T_VARIABLE && preg_match('/[^\x00-\x7F]/', $tok[1])) {
+            $bad[] = basename($file->getPathname()) . ':' . $tok[2] . ' ' . $tok[1];
+        }
+    }
+}
+check('沒有 "$變數中文" 的寫法（要寫成 {$變數}）', $bad, []);
+
 finish();

@@ -142,7 +142,7 @@ switch ($args[0] ?? '') {
             throw new UserError('證交所資料太少（' . count($parsed) . ' 檔），可能不是完整的 STOCK_DAY_ALL');
         }
         $date = store_stock_day_all($parsed);
-        echo "證交所收盤：{$date}，" . count($parsed) . " 檔（來源 $from）\n";
+        echo "證交所收盤：{$date}，" . count($parsed) . " 檔（來源 {$from}）\n";
         exit(0);
     case 'invite':
         print_invites(admin_create_invites(null, (int)($args[1] ?? 1), $days));
