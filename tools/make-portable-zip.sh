@@ -225,8 +225,8 @@ cred="dist/$name-帳號.txt"
   echo "StockT 免安裝版（資料夾：$name）"
   echo
   echo "使用方式：照 zip 最上層的「給老師的說明.txt」放好 $name 資料夾、啟動 Apache 和 MySQL、"
-  echo "在 phpMyAdmin 匯入資料庫（$name\\data\\stockt.sql），再用下面的帳號登入"
-  echo "瀏覽器開 http://localhost:8080/$name/（Apache 用 80 埠就是 http://localhost/$name/）"
+  echo "在 phpMyAdmin 匯入資料庫（$name\\data\\stockt.sql），"
+  echo "瀏覽器開 http://localhost:8080/$name/（Apache 用 80 埠就是 http://localhost/$name/），再用下面的帳號登入。"
   echo
   echo "資料庫名稱：$db"
   echo

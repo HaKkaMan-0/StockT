@@ -310,7 +310,8 @@ function db_error_page(string $which, array $o = []): never
 {
     $v = db_help_vars();
     $p = fn(string $html) => '<p>' . $html . '</p>';
-    $code = fn(string $s) => '<code style="background:#eef1f6;padding:1px 4px;border-radius:3px">' . h($s) . '</code>';
+    $code = fn(string $s) => '<code style="background:#eef1f6;padding:1px 4px;border-radius:3px;overflow-wrap:anywhere">' . h($s) . '</code>';
+    $reload = '<a href="">重新整理這一頁</a>';   // 連結（GET），不會跳出「確認重新提交表單」
     $importSteps = function () use ($v, $code): string {
         return '<ol>'
             . '<li>開 phpMyAdmin：<a href="' . h($v['pma']) . '">' . h($v['pma']) . '</a></li>'
@@ -346,14 +347,25 @@ function db_error_page(string $which, array $o = []): never
                 }
             }
             if ($canSetup) {
-                if (isset($o['failCode'])) {
-                    $blocks[] = '<p style="color:#b42318">建立失敗（錯誤代碼 ' . h((string)$o['failCode']) . '）。請重新整理這一頁，照畫面上的步驟做。</p>';
+                if (($o['failCode'] ?? null) === 0) {
+                    $blocks[] = '<p style="color:#b42318">另一個視窗正在建立資料庫，請稍等幾秒後' . $reload . '。</p>';
+                } elseif (isset($o['failCode'])) {
+                    $blocks[] = '<p style="color:#b42318">建立失敗（錯誤代碼 ' . h((string)$o['failCode']) . '）。請' . $reload . '，照畫面上的步驟做。</p>';
                 }
-                $blocks[] = $p('最快的方法：按下方的「建立資料庫」。也可以用 phpMyAdmin 匯入：');
+                $blocks[] = $p('最快的方法：按下方的「建立資料庫」。');
                 $blocks[] = '<form method="post" style="margin:16px 0"><input type="hidden" name="csrf" value="' . h(csrf_token()) . '">'
                     . '<button type="submit" name="stockt_setup" value="1" style="font-size:16px;padding:8px 18px">建立資料庫</button>'
                     . '<div style="font-size:14px;color:#555;margin-top:6px">會用 data\\stockt.sql 建立「' . h($v['db']) . '」資料庫。</div></form>';
-                $blocks[] = $p('或用 phpMyAdmin 匯入：');
+                $blocks[] = $p('也可以用 phpMyAdmin 匯入：');
+            }
+            if ((string)config('build_id') === '') {
+                // 完整安裝版：沒有 stockt.sql，用 seed.php 建資料庫
+                $seed = (realpath(STOCK_DATA_DIR) ?: STOCK_DATA_DIR) . DIRECTORY_SEPARATOR . 'seed.php';
+                setup_page('還沒建立資料庫', [
+                    $p('請打開「命令提示字元」，執行下面這一行（XAMPP 不是裝在 C:\xampp 的話，php.exe 的路徑跟著改）：'),
+                    $p($code('C:\xampp\php\php.exe ' . $seed)),
+                    $p('會自動建立「' . h($v['db']) . '」資料庫和管理員帳號，完成後' . $reload . '。'),
+                ], '請先執行 stock_data/seed.php 建立資料庫。');
             }
             $blocks[] = $importSteps();
             setup_page('還沒匯入資料庫', $blocks, '請先開網站首頁照說明設定資料庫。');
@@ -362,7 +374,7 @@ function db_error_page(string $which, array $o = []): never
             setup_page('資料庫和這份網站對不上', [
                 $p('資料庫「' . h($db) . '」不是這份網站附的版本，或上次匯入沒有完成。'),
                 $p('如果你也匯入過別組、資料夾同名的作業，「' . h($db) . '」可能是那組的，請不要刪，改做最後一段。'),
-                $p('<b>不是別組的：</b>在 phpMyAdmin 左邊點「' . h($db) . '」→ 上方「操作」→「刪除資料庫 (DROP)」→ 按「確定」，再照下面的步驟重新匯入：'),
+                $p('<b>不是別組的：</b>在 phpMyAdmin 左邊點「' . h($db) . '」→ 上方「操作」→「刪除資料庫 (DROP)」→ 按「確定」。刪掉後' . $reload . '，可以直接按「建立資料庫」；或照下面的步驟重新匯入：'),
                 $importSteps(),
                 $p('<b>是別組的：</b>用記事本打開 ' . $code($v['config']) . '，把 db_name 改成別的名稱（例如 ' . h($db) . '2），存檔後重新整理這一頁，按「建立資料庫」。'),
             ], '請先開網站首頁照說明設定資料庫。');
@@ -600,7 +612,7 @@ if (PHP_SAPI !== 'cli' && !str_contains($_SERVER['SCRIPT_NAME'] ?? '', '/api/'))
     db();
     set_exception_handler(function (Throwable $e) {
         if ($e instanceof DbBusy) {
-            setup_page('系統忙碌中，請再試一次', ['<p>請稍等幾秒後重新整理這一頁。</p>'], '系統忙碌中，請再試一次', 503);
+            setup_page('系統忙碌中，請再試一次', ['<p>請稍等幾秒後<a href="">重新整理這一頁</a>。</p>'], '系統忙碌中，請再試一次', 503);
         }
         error_log('[stock] ' . $e);
         if (!headers_sent()) {

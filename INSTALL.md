@@ -23,7 +23,7 @@ zip 最上層的「給老師的說明.txt」是同一套步驟（以 Apache 用 
    1. 瀏覽器開 `http://localhost:8080/phpmyadmin/`
    2. 點上方的「匯入」
    3. 按「選擇檔案」（有的瀏覽器顯示「瀏覽…」），選 `C:\xampp\htdocs\stockt\data\stockt.sql`
-   4. 捲到最下面按「匯入」，出現綠色的成功訊息即可。會建立一個名為 `stockt` 的資料庫（資料夾名稱不是 stockt 時是 `stockt_資料夾名稱`），帳號和資料都已經在裡面。
+   4. 捲到最下面按「匯入」，出現綠色的成功訊息即可。會建立一個資料庫（名稱寫在帳號檔和 `data\config.php` 的 `db_name`，預設 `stockt`），帳號和資料都已經在裡面。
 4. 瀏覽器開 `http://localhost:8080/stockt/`，用另外提供的管理員帳號密碼登入。右上角「管理」可以產生、停用邀請碼，看使用者。
 
 說明：
@@ -219,7 +219,9 @@ C:\xampp\php\php.exe C:\xampp\stock_data\seed.php
 | 網頁顯示「PHP 沒有開啟 MySQL 功能」或 `could not find driver` | 第 3 步的 `pdo_mysql` 沒打開，改完要重啟 Apache |
 | 網頁或 `seed.php` 顯示「連不到 MySQL」 | XAMPP Control Panel 按 MySQL 的 Start；改過埠號的話改 `config.php` 的 `db_port` |
 | 「MySQL 帳號或密碼不對」 | 改 `config.php` 的 `db_user`、`db_pass` |
-| 網頁顯示「還沒匯入資料庫」 | 第 4 步還沒執行（完整安裝），或還沒在 phpMyAdmin 匯入 `stockt.sql`（免安裝版） |
+| 網頁顯示「還沒建立資料庫」／「還沒匯入資料庫」 | 第 4 步還沒執行（完整安裝），或還沒在 phpMyAdmin 匯入 `stockt.sql`（免安裝版） |
+| 網頁顯示「資料庫和這份網站對不上」 | 免安裝版：匯入沒有完成，或同名資料庫是別的版本。照網頁上的步驟做 |
+| 網頁顯示「資料庫發生錯誤」和錯誤代碼 | 把畫面截圖、記下代碼，回報給維護的人 |
 | `Call to undefined function curl_init()` | 第 3 步的 `curl` 沒打開 |
 | 網頁顯示「找不到 stock_data/config.php」 | 第 4 步還沒執行，或 `stock_data` 放錯位置（要在 `C:\xampp\stock_data`，不是 `htdocs` 裡面） |
 | 網頁顯示 404 Not Found | 網址要是 `http://localhost/stock/`；確認 `C:\xampp\htdocs\stock\index.php` 存在 |
@@ -249,7 +251,14 @@ C:\xampp\php\php.exe C:\xampp\stock_data\seed.php
 1. phpMyAdmin（`http://localhost/phpmyadmin/`）左邊點 `stockt` 資料庫 → 上方「匯出」→ 按「匯出」，存下 `.sql` 檔。
 2. 複製 `C:\xampp\stock_data\config.php`。
 
-兩個要一起備份：沒有 `config.php` 裡的 `app_key`，資料庫裡的富果金鑰解不開。還原時在 phpMyAdmin「匯入」那個 `.sql` 檔，再把 `config.php` 放回去。
+兩個要一起備份：沒有 `config.php` 裡的 `app_key`，資料庫裡的富果金鑰解不開。
+
+還原（phpMyAdmin 匯出的檔案沒有建立資料庫的指令，要先選好資料庫）：
+
+1. phpMyAdmin 左邊點 `stockt`。沒有這個資料庫就按「新增」，名稱 `stockt`、排序規則選 `utf8mb4_unicode_ci`，按「建立」。
+2. 資料庫裡要沒有資料表：有的話先在「操作」→「刪除資料庫 (DROP)」刪掉，再照第 1 步新增一個空的。
+3. 選著 `stockt` 時按上方「匯入」，選備份的 `.sql` 檔，按「匯入」。
+4. 把 `config.php` 放回 `C:\xampp\stock_data\`。
 
 ---
 
