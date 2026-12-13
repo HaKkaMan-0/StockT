@@ -369,32 +369,52 @@ function account_summary(int $uid): array
     $positions = [];
     $mv = 0;
     $unreal = 0;
+    $exitCost = 0;
+    $unpricedCount = 0;
+    $unpricedCost = 0;
+    $staleCount = 0;
+    $quotes = [];
+    $industry = symbol_industries();
     foreach ($st->fetchAll() as $p) {
         $sym = $p['symbol'];
         $shares = (int)$p['qty_shares'];
         $q = read_quote($uid, $sym);
+        $quotes[$sym] = $q;
         $last = $q['price'] ?? null;
         $cost = (int)round((float)$p['avg_cost'] * $shares);
+        [$icode, $iname] = $industry[$sym] ?? ['00', '其他'];
         $row = [
             'symbol' => $sym, 'name' => $q['name'] ?? symbol_name($sym) ?? $sym,
             'shares' => $shares, 'avg_cost' => round((float)$p['avg_cost'], 4), 'cost' => $cost,
             'price' => $last, 'change_pct' => $q['change_pct'] ?? null,
             'market_value' => null, 'unrealized' => null, 'unrealized_pct' => null,
             'realized' => $realized[$sym] ?? 0, 'stale' => $q['stale'] ?? true,
+            // 儀表板（tech 1.1）：只加不改
+            'updated_at' => $q ? local_dt($q['fetched_at'])->format('Y-m-d H:i:s') : null,
+            'industry_code' => $icode, 'industry_name' => $iname,
         ];
         if ($last !== null) {
             $value = trade_amount($last, $shares);
-            $net = $value - calc_fee($value, is_odd($shares)) - calc_tax($value, $sym);
+            $sellCost = calc_fee($value, is_odd($shares)) + calc_tax($value, $sym);
+            $net = $value - $sellCost;
             $row['market_value'] = $value;
             $row['unrealized'] = $net - $cost;
             $row['unrealized_pct'] = $cost ? round(($net - $cost) / $cost * 100, 2) : null;
             $mv += $value;
             $unreal += $net - $cost;
+            $exitCost += $sellCost;
+            if ($row['stale']) {
+                $staleCount++;
+            }
+        } else {
+            $unpricedCount++;
+            $unpricedCost += $cost;
         }
         $positions[] = $row;
     }
     $cash = (int)$a['cash'];
     $equity = $cash + $mv;
+    $today = today_pnl($uid, $cash, $equity, $positions, $quotes);
     return [
         'account' => [
             'initial_cash' => (int)$a['initial_cash'], 'cash' => $cash, 'reserved' => $reserved,
@@ -403,8 +423,83 @@ function account_summary(int $uid): array
             'total_pnl' => $equity - (int)$a['initial_cash'],
             'return_pct' => round(($equity - (int)$a['initial_cash']) / max(1, (int)$a['initial_cash']) * 100, 2),
             'reset_at' => $a['reset_at'],
-        ],
+            'exit_cost_est' => $exitCost, 'unpriced_count' => $unpricedCount, 'unpriced_cost' => $unpricedCost,
+            'stale_count' => $staleCount,
+        ] + $today,
         'positions' => $positions,
+    ];
+}
+
+/** symbol => [industry_code, industry_name]；00 或查不到 = ['00', '其他'] */
+function symbol_industries(): array
+{
+    static $cache = null, $at = 0;
+    if ($cache === null || now_ts() - $at > 60) {
+        $cache = [];
+        foreach (db()->query("SELECT s.symbol, s.industry_code, c.name FROM symbols s LEFT JOIN sectors c ON c.code = s.industry_code WHERE s.industry_code <> '00'") as $r) {
+            $cache[$r['symbol']] = [(string)$r['industry_code'], $r['name'] ?? '其他'];
+        }
+        $at = now_ts();
+    }
+    return $cache;
+}
+
+/**
+ * 今日損益（tech 1.1）：從今天的成交回推今天開盤時的帳戶。
+ * 回傳 today_pnl、today_pct、open_equity、today_basis（ok／no_session／missing_quote）、today_missing。
+ */
+function today_pnl(int $uid, int $cashNow, int $equityNow, array $positions, array $quotes): array
+{
+    $none = ['open_equity' => null, 'today_pnl' => null, 'today_pct' => null, 'today_missing' => 0];
+    if (in_array(market_session(), ['pre', 'holiday'], true)) {
+        return ['today_basis' => 'no_session'] + $none;
+    }
+    $st = db()->prepare('SELECT symbol, side, price, qty_shares, fee, tax FROM fills WHERE user_id = ? AND filled_at >= ? ORDER BY id');
+    $st->execute([$uid, local_dt()->format('Y-m-d') . ' 00:00:00']);
+    $cashOpen = $cashNow;
+    $sharesOpen = [];
+    foreach ($positions as $p) {
+        $sharesOpen[$p['symbol']] = (int)$p['shares'];
+    }
+    foreach ($st->fetchAll() as $f) {
+        $amt = trade_amount((float)$f['price'], (int)$f['qty_shares']);
+        $s = $f['symbol'];
+        $sharesOpen[$s] ??= 0;
+        if ($f['side'] === 'B') {
+            $cashOpen += $amt + (int)$f['fee'];
+            $sharesOpen[$s] -= (int)$f['qty_shares'];
+        } else {
+            $cashOpen -= $amt - (int)$f['fee'] - (int)$f['tax'];
+            $sharesOpen[$s] += (int)$f['qty_shares'];
+        }
+    }
+    $missing = [];
+    $openEquity = $cashOpen;
+    foreach ($sharesOpen as $s => $sh) {
+        if ($sh <= 0) {
+            continue;
+        }
+        $q = $quotes[$s] ?? read_quote($uid, $s);
+        if (!$q || !$q['is_today'] || $q['prev_close'] === null) {
+            $missing[$s] = true;
+            continue;
+        }
+        $openEquity += trade_amount((float)$q['prev_close'], $sh);
+    }
+    foreach ($positions as $p) {
+        $q = $quotes[$p['symbol']] ?? null;
+        if ($p['price'] === null || !$q || !$q['is_today']) {
+            $missing[$p['symbol']] = true;
+        }
+    }
+    if ($missing) {
+        return ['today_basis' => 'missing_quote', 'today_missing' => count($missing)] + $none;
+    }
+    $pnl = $equityNow - $openEquity;
+    return [
+        'open_equity' => $openEquity, 'today_pnl' => $pnl,
+        'today_pct' => $openEquity > 0 ? round($pnl / $openEquity * 100, 2) : null,
+        'today_basis' => 'ok', 'today_missing' => 0,
     ];
 }
 
@@ -416,6 +511,7 @@ function reset_account(int $uid): void
         $pdo->prepare('DELETE FROM fills WHERE user_id = ?')->execute([$uid]);
         $pdo->prepare('DELETE FROM orders WHERE user_id = ?')->execute([$uid]);
         $pdo->prepare('DELETE FROM positions WHERE user_id = ?')->execute([$uid]);
+        $pdo->prepare('DELETE FROM equity_snapshots WHERE user_id = ?')->execute([$uid]);
         $pdo->prepare('UPDATE sim_accounts SET cash = initial_cash, reset_at = ? WHERE user_id = ?')->execute([now_local(), $uid]);
     });
 }

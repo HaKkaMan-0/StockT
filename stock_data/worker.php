@@ -97,7 +97,10 @@ while (true) {
     }
     try {
         daily_expire();
+        daily_twse_holidays();
+        detect_closed_today();
         daily_stock_day_all();
+        daily_equity_snapshots();
         daily_tickers($feeds);
     } catch (Throwable $e) {
         logmsg("每日作業錯誤：{$e->getMessage()}");

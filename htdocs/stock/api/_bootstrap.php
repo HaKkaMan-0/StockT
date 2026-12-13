@@ -38,6 +38,7 @@ function config(?string $key = null)
             'holidays' => [],                // 國定休市日 ['2027-01-01', ...]（審查 S6）
             'fugle_base' => '',              // 測試用：富果 REST 網址改指到假伺服器（平常留空）
             'fugle_ws' => '',                // 測試用：富果 WebSocket 網址
+            'twse_holidays_url' => null,     // 測試用：開休市表網址（空字串＝不連網；null＝證交所 OpenAPI）
         ];
     }
     return $key === null ? $config : ($config[$key] ?? null);
@@ -97,6 +98,7 @@ function migrate_schema(PDO $pdo): array
         ['daily_value', 'change', 'REAL'],                     // 首頁跑馬燈：漲跌價差
         ['users', 'is_admin', 'INTEGER NOT NULL DEFAULT 0'],   // 管理員（老師）
         ['invite_codes', 'disabled_at', 'TEXT'],               // 管理員停用邀請碼
+        ['daily_value', 'ex_mark', 'INTEGER NOT NULL DEFAULT 0'], // 除權息（儀表板熱力圖）
     ];
     $done = [];
     // 後來新增的表：舊資料庫直接建（和 schema.sql 同一段）
@@ -110,6 +112,21 @@ CREATE TABLE IF NOT EXISTS history_requests (
   requested_at INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'done')),
   PRIMARY KEY (user_id, symbol, timeframe, before_ts)
+);
+
+-- 儀表板 d-equity：每個交易日收盤後（14:35 後）每人一筆資產快照
+CREATE TABLE IF NOT EXISTS equity_snapshots (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  date TEXT NOT NULL,                              -- 交易日 YYYY-MM-DD（台北）
+  equity INTEGER NOT NULL,                         -- cash + market_value（同 account_summary）
+  cash INTEGER NOT NULL,
+  market_value INTEGER NOT NULL,
+  realized INTEGER NOT NULL,
+  unrealized INTEGER NOT NULL,
+  positions INTEGER NOT NULL,                      -- 持股檔數
+  partial INTEGER NOT NULL DEFAULT 0,              -- 有幾檔不是用當天收盤價
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, date)
 );
 
 -- 繪圖：每位使用者 × 每檔股票，用時間與價格定位，不分刻度
@@ -262,6 +279,15 @@ class UserError extends RuntimeException
 {
 }
 
+/** 使用者看得懂的錯誤，但不是 400（例：404 沒有這一天的資料） */
+class HttpError extends UserError
+{
+    public function __construct(string $message, int $status)
+    {
+        parent::__construct($message, $status);
+    }
+}
+
 /**
  * API 入口：檢查登入（401）、POST 檢查 CSRF（403），回傳 user_id。
  * 讀完 session 就關掉，避免輪詢請求互相等 session 鎖。
@@ -271,7 +297,7 @@ function api_init(): int
     date_default_timezone_set(config('timezone'));
     set_exception_handler(function (Throwable $e) {
         if ($e instanceof UserError) {
-            json_err($e->getMessage(), 400);
+            json_err($e->getMessage(), $e instanceof HttpError ? $e->getCode() : 400);
         }
         error_log('[stock] ' . $e);
         json_err('伺服器錯誤：' . $e->getMessage(), 500);

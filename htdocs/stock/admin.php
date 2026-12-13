@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/api/_bootstrap.php';
 require __DIR__ . '/api/_auth.php';
 require __DIR__ . '/api/_admin.php';
+require __DIR__ . '/api/_market.php';
 
 date_default_timezone_set(config('timezone'));
 $uid = current_user_id();
@@ -31,6 +32,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $newCodes = $r['codes'];
                     $msg = '已產生 ' . count($newCodes) . " 組邀請碼，到 {$r['expires_at']} 前有效。";
                     break;
+                case 'closed_today':
+                    require_once __DIR__ . '/api/_engine.php';
+                    if (($_POST['undo'] ?? '') === '1') {
+                        db()->prepare("DELETE FROM app_state WHERE key = 'closed_today'")->execute();
+                        market_holidays_reload();
+                        $msg = '已取消「今天休市」。';
+                    } else {
+                        mark_closed_today('admin');
+                        $msg = '已設定今天休市：今天不收單、不撮合，行情不再輪詢。';
+                    }
+                    break;
                 case 'disable':
                     admin_disable_invite((string)($_POST['code'] ?? ''));
                     $msg = '已停用邀請碼 ' . strtoupper(trim((string)$_POST['code'])) . '。';
@@ -51,6 +63,10 @@ $invites = admin_invites();
 $users = admin_users();
 $csrf = csrf_token();
 $open = count(array_filter($invites, fn($i) => $i['status'] === 'open'));
+$ct = state_get('closed_today');
+$ctv = $ct ? json_decode($ct['value'], true) : null;
+$closedToday = is_array($ctv) && ($ctv['date'] ?? '') === local_dt()->format('Y-m-d');
+$closedReason = ['admin' => '管理員設定', 'no_trade_data' => '富果沒有今天的成交資料', 'no_twse_data' => '證交所沒有今天的收盤資料'][$ctv['reason'] ?? ''] ?? '';
 $statusText = ['open' => '未使用', 'used' => '已使用', 'expired' => '已過期', 'disabled' => '已停用'];
 ?>
 <!DOCTYPE html>
@@ -85,6 +101,26 @@ $statusText = ['open' => '未使用', 'used' => '已使用', 'expired' => '已�
     <textarea class="codes" rows="<?= min(12, count($newCodes)) ?>" readonly><?= h(implode("\n", $newCodes)) ?></textarea>
   </section>
   <?php endif; ?>
+
+  <section class="panel">
+    <h2>今天休市</h2>
+    <?php if ($closedToday): ?>
+      <p>今天已設定為休市（<?= h($closedReason) ?>）：不收單、不撮合，儀表板與熱力圖顯示「休市」。</p>
+      <form method="post" class="inline-form">
+        <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+        <input type="hidden" name="action" value="closed_today">
+        <input type="hidden" name="undo" value="1">
+        <button class="btn" type="submit">取消今天休市</button>
+      </form>
+    <?php else: ?>
+      <p class="muted">臨時休市（例如颱風）而系統沒偵測到時使用。國定假日會自動從證交所開休市表匯入。</p>
+      <form method="post" class="inline-form" onsubmit="return confirm('設定今天休市？今天不收單、不撮合。')">
+        <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+        <input type="hidden" name="action" value="closed_today">
+        <button class="btn danger" type="submit">今天休市</button>
+      </form>
+    <?php endif; ?>
+  </section>
 
   <section class="panel">
     <h2>產生邀請碼</h2>

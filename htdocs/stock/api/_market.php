@@ -49,10 +49,120 @@ function is_weekday(DateTimeImmutable $d): bool
     return (int)$d->format('N') <= 5;
 }
 
-/** 交易日：平日且不在 config holidays（國定休市日，審查 S6） */
+/**
+ * 休市日（儀表板 tech 1.0.2）：證交所開休市表（app_state twse_holidays）∪ config holidays ∪ 當天判定休市（closed_today）。
+ * 回傳 date => ['reason' => twse_schedule|config|no_trade_data|no_twse_data|admin, 'name' => 名稱或 null]。
+ * 同一個請求／worker 30 秒內共用一次讀取。
+ */
+function market_holidays(): array
+{
+    static $cache = null, $at = 0;
+    if ($cache !== null && now_ts() - $at < 30 && !isset($GLOBALS['MARKET_HOLIDAYS_RELOAD'])) {
+        return $cache;
+    }
+    unset($GLOBALS['MARKET_HOLIDAYS_RELOAD']);
+    $out = [];
+    try {
+        $tw = state_get('twse_holidays');
+        foreach ((array)json_decode($tw['value'] ?? '{}', true) as $date => $name) {
+            $out[(string)$date] = ['reason' => 'twse_schedule', 'name' => $name !== '' ? (string)$name : null];
+        }
+        foreach ((array)config('holidays') as $date) {
+            $out[(string)$date] ??= ['reason' => 'config', 'name' => null];
+        }
+        $ct = state_get('closed_today');
+        if ($ct !== null) {
+            $v = json_decode($ct['value'], true);
+            if (is_array($v) && isset($v['date'])) {
+                $out[(string)$v['date']] ??= ['reason' => (string)($v['reason'] ?? 'admin'), 'name' => null];
+            }
+        }
+    } catch (Throwable $e) {
+        // 資料庫還沒建好（安裝前）：只用 config
+        foreach ((array)config('holidays') as $date) {
+            $out[(string)$date] = ['reason' => 'config', 'name' => null];
+        }
+    }
+    $at = now_ts();
+    return $cache = $out;
+}
+
+/** 改了休市資料（匯入開休市表、按「今天休市」）後，讓同一個程序馬上讀到新的 */
+function market_holidays_reload(): void
+{
+    $GLOBALS['MARKET_HOLIDAYS_RELOAD'] = true;
+}
+
+/** 交易日：平日且不是休市日（官方開休市表、config holidays、當天判定休市） */
 function is_trading_day(DateTimeImmutable $d): bool
 {
-    return is_weekday($d) && !in_array($d->format('Y-m-d'), (array)config('holidays'), true);
+    return is_weekday($d) && !isset(market_holidays()[$d->format('Y-m-d')]);
+}
+
+/** 休市原因：weekend 或 market_holidays() 的 reason；交易日回 null */
+function holiday_info(DateTimeImmutable $d): ?array
+{
+    if (!is_weekday($d)) {
+        return ['reason' => 'weekend', 'name' => null];
+    }
+    return market_holidays()[$d->format('Y-m-d')] ?? null;
+}
+
+/** 時段（tech 1.0.1）：pre 盤前 00:00–09:00、open 盤中 09:00–13:30、closed 收盤後、holiday 休市；force_market_open 一律 open */
+function market_session(?int $ts = null): string
+{
+    if (config('force_market_open')) {
+        return 'open';
+    }
+    $d = local_dt($ts);
+    if (!is_trading_day($d)) {
+        return 'holiday';
+    }
+    $hm = (int)$d->format('Hi');
+    return $hm < 900 ? 'pre' : ($hm < 1330 ? 'open' : 'closed');
+}
+
+/** 明天起第一個交易日 YYYY-MM-DD */
+function next_trading_day(?int $ts = null): string
+{
+    $d = local_dt($ts)->setTime(12, 0);
+    for ($i = 0; $i < 40; $i++) {
+        $d = $d->modify('+1 day');
+        if (is_trading_day($d)) {
+            break;
+        }
+    }
+    return $d->format('Y-m-d');
+}
+
+/** 證交所開休市表（openapi holidaySchedule）→ date => 名稱。「…交易日」的列是交易日；週末略過 */
+function twse_parse_holidays(array $rows): array
+{
+    $out = [];
+    foreach ($rows as $r) {
+        $date = roc_to_iso((string)($r['Date'] ?? ''));
+        $name = trim((string)($r['Name'] ?? ''));
+        if ($date === null || str_contains($name, '交易日')) {
+            continue;
+        }
+        if (!is_weekday(new DateTimeImmutable($date . ' 12:00', tz()))) {
+            continue;
+        }
+        $out[$date] = $name;
+    }
+    return $out;
+}
+
+/** 開休市表合併進 app_state twse_holidays（只加不刪：端點每年底換成下一年，舊年份靠之前存的） */
+function store_twse_holidays(array $map): int
+{
+    $old = (array)json_decode(state_get('twse_holidays')['value'] ?? '{}', true);
+    $merged = $map + $old;
+    ksort($merged);
+    state_set('twse_holidays', json_encode($merged, JSON_UNESCAPED_UNICODE));
+    state_set('twse_holidays_at', local_dt()->format('Y-m-d H:i:s'));
+    market_holidays_reload();
+    return count($map);
 }
 
 /** 交易日 $from–$to（HHMM）之間。國定休市日要寫在 config 的 holidays。 */
@@ -233,25 +343,40 @@ function active_requests(int $uid): array
     return $st->fetchAll();
 }
 
-// ================================================================ 板塊代表股（審查 S2）
+// ================================================================ 板塊代表股（審查 S2；儀表板 v4：上限 7 個板塊）
+
+const SECTOR_MAX = 7;            // 每人最多追蹤幾個板塊
+const SECTOR_PER_MAX = 10;       // 每板塊最多幾檔代表股
+const SECTOR_TOTAL_CAP = 50;     // 代表股總數上限（富果額度：一輪秒數和 5 板塊 × 10 檔差不多）
+const SECTOR_SEARCH_MAX_LEN = 20; // h-search 搜尋字上限（正規化後 mb_strlen）
+const SECTOR_SEARCH_LIMIT = 12;   // h-search 非空搜尋最多回幾筆
+const EOD_TOP_DEFAULT = 30;       // 盤後每板塊前幾檔（追蹤板塊）
+const EOD_TOP_ALL_DEFAULT = 10;   // 盤後每板塊前幾檔（sectors=all）
+
+/** 每板塊代表股檔數 = min(10, ⌊50 ÷ 板塊數⌋)：1～5 個 10、6 個 8、7 個 7 */
+function sector_per_sector(int $sectorCount): int
+{
+    return $sectorCount <= 0 ? SECTOR_PER_MAX : min(SECTOR_PER_MAX, intdiv(SECTOR_TOTAL_CAP, $sectorCount));
+}
 
 /**
- * 使用者追蹤的板塊（user_sectors，最多 5 個）各取 10 檔代表股：
- * daily_value 最近一天成交值前 10 名；沒有資料就用 symbols 該產業依代號排序的前 10 檔。
+ * 使用者追蹤的板塊（user_sectors，最多 SECTOR_MAX 個）各取 sector_per_sector(板塊數) 檔代表股：
+ * daily_value 最近一天成交值前幾名（同值依代號）；沒有資料就用 symbols 該產業依代號排序的前幾檔。
  * 回傳 [['code' => 產業代碼, 'symbols' => [代號...]], ...]，依使用者設定的順序（不用代碼當鍵，數字字串鍵會被 PHP 轉成整數）。
  */
-function sector_representatives(int $uid, int $perSector = 10): array
+function sector_representatives(int $uid, ?int $perSector = null): array
 {
     $pdo = db();
-    $st = $pdo->prepare('SELECT industry_code FROM user_sectors WHERE user_id = ? ORDER BY sort LIMIT 5');
+    $st = $pdo->prepare('SELECT industry_code FROM user_sectors WHERE user_id = ? ORDER BY sort LIMIT ' . SECTOR_MAX);
     $st->execute([$uid]);
     $codes = $st->fetchAll(PDO::FETCH_COLUMN);
     if (!$codes) {
         return [];
     }
+    $perSector ??= sector_per_sector(count($codes));
     $latest = $pdo->query('SELECT MAX(date) FROM daily_value')->fetchColumn() ?: null;
     $byValue = $pdo->prepare('SELECT d.symbol FROM daily_value d JOIN symbols s ON s.symbol = d.symbol
-                              WHERE d.date = ? AND s.industry_code = ? ORDER BY d.trade_value DESC LIMIT ?');
+                              WHERE d.date = ? AND s.industry_code = ? ORDER BY d.trade_value DESC, d.symbol LIMIT ?');
     $byCode = $pdo->prepare('SELECT symbol FROM symbols WHERE industry_code = ? ORDER BY symbol LIMIT ?');
     $out = [];
     foreach ($codes as $code) {
@@ -703,6 +828,7 @@ function twse_parse_stock_day_all(array $rows, string $fallbackDate): array
             'volume' => intdiv((int)num_or_null($r['TradeVolume'] ?? 0), 1000),
             'trade_value' => (int)num_or_null($r['TradeValue'] ?? 0),
             'change' => num_or_null(str_replace(['+', 'X'], '', (string)($r['Change'] ?? ''))),
+            'ex_mark' => str_starts_with(strtoupper(trim((string)($r['Change'] ?? ''))), 'X') ? 1 : 0, // 除權息
         ];
     }
     return $out;
@@ -718,13 +844,13 @@ function store_stock_day_all(array $parsed): ?string
         return null;
     }
     tx(function (PDO $pdo) use ($parsed) {
-        $dv = $pdo->prepare('INSERT OR REPLACE INTO daily_value (date, symbol, trade_value, close, change) VALUES (?, ?, ?, ?, ?)');
+        $dv = $pdo->prepare('INSERT OR REPLACE INTO daily_value (date, symbol, trade_value, close, change, ex_mark) VALUES (?, ?, ?, ?, ?, ?)');
         $sym = $pdo->prepare("INSERT INTO symbols (symbol, name, market, type, updated_at) VALUES (?, ?, 'TSE', ?, ?)
                               ON CONFLICT(symbol) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at");
         $tracked = array_flip($pdo->query("SELECT DISTINCT symbol FROM candles WHERE user_id = 0 AND timeframe = 'D'")->fetchAll(PDO::FETCH_COLUMN));
         $c = $pdo->prepare("INSERT OR REPLACE INTO candles (user_id, symbol, timeframe, ts, open, high, low, close, volume) VALUES (0, ?, 'D', ?, ?, ?, ?, ?, ?)");
         foreach ($parsed as $r) {
-            $dv->execute([$r['date'], $r['symbol'], $r['trade_value'], $r['close'], $r['change']]);
+            $dv->execute([$r['date'], $r['symbol'], $r['trade_value'], $r['close'], $r['change'], $r['ex_mark'] ?? 0]);
             $sym->execute([$r['symbol'], $r['name'], str_starts_with($r['symbol'], '00') ? 'ETF' : 'EQUITY', now_local()]);
             if (isset($tracked[$r['symbol']])) {
                 $c->execute([$r['symbol'], day_ts($r['date']), $r['open'], $r['high'], $r['low'], $r['close'], $r['volume']]);
@@ -732,6 +858,37 @@ function store_stock_day_all(array $parsed): ?string
         }
     });
     return max(array_column($parsed, 'date'));
+}
+
+const TWSE_COMPANIES_URL = 'https://openapi.twse.com.tw/v1/opendata/t187ap03_L'; // 上市公司基本資料（產業別）
+
+/** 上市公司基本資料 → symbol => 產業代碼（只留 sectors 表有的代碼；91 存託憑證等略過） */
+function twse_parse_industries(array $rows): array
+{
+    $valid = array_flip(db()->query('SELECT code FROM sectors')->fetchAll(PDO::FETCH_COLUMN));
+    $out = [];
+    foreach ($rows as $r) {
+        $sym = trim((string)($r['公司代號'] ?? ''));
+        $code = trim((string)($r['產業別'] ?? ''));
+        if ($sym !== '' && isset($valid[$code])) {
+            $out[$sym] = $code;
+        }
+    }
+    return $out;
+}
+
+/** 補 symbols.industry_code（熱力圖、代表股要用；沒有富果金鑰時 /intraday/tickers 不會跑）。回傳更新筆數 */
+function store_industries(array $map): int
+{
+    return tx(function (PDO $pdo) use ($map) {
+        $up = $pdo->prepare('UPDATE symbols SET industry_code = ? WHERE symbol = ?');
+        $n = 0;
+        foreach ($map as $sym => $code) {
+            $up->execute([$code, $sym]);
+            $n += $up->rowCount();
+        }
+        return $n;
+    });
 }
 
 /** 日 K 的 time：當天 00:00 台北時間 */

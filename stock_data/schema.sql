@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS daily_value (
   trade_value INTEGER NOT NULL,
   close REAL,
   change REAL,                                     -- 漲跌價差（證交所 STOCK_DAY_ALL 的 Change）
+  ex_mark INTEGER NOT NULL DEFAULT 0,              -- 1 = 除權息（Change 欄 X 開頭）
   PRIMARY KEY (date, symbol)
 );
 
@@ -230,3 +231,18 @@ CREATE TABLE IF NOT EXISTS drawings (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_drawings_user_symbol ON drawings(user_id, symbol);
+
+-- 儀表板 d-equity：每個交易日收盤後（14:35 後）每人一筆資產快照
+CREATE TABLE IF NOT EXISTS equity_snapshots (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  date TEXT NOT NULL,                              -- 交易日 YYYY-MM-DD（台北）
+  equity INTEGER NOT NULL,                         -- cash + market_value（同 account_summary）
+  cash INTEGER NOT NULL,
+  market_value INTEGER NOT NULL,
+  realized INTEGER NOT NULL,
+  unrealized INTEGER NOT NULL,
+  positions INTEGER NOT NULL,                      -- 持股檔數
+  partial INTEGER NOT NULL DEFAULT 0,              -- 有幾檔不是用當天收盤價
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, date)
+);

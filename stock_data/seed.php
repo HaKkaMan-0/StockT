@@ -143,6 +143,22 @@ switch ($args[0] ?? '') {
         }
         $date = store_stock_day_all($parsed);
         echo "證交所收盤：{$date}，" . count($parsed) . " 檔（來源 {$from}）\n";
+        // 產業別（熱力圖的板塊成分股）與開休市表：連得到就順便抓；--twse-json 離線時略過
+        if ($file === '') {
+            require_once dirname(__DIR__) . '/htdocs/stock/api/_engine.php';
+            try {
+                [$c2, $rows2] = http_get_json(TWSE_COMPANIES_URL, [], 30);
+                if ($c2 < 400 && is_array($rows2)) {
+                    echo '上市公司產業別：' . store_industries(twse_parse_industries($rows2)) . " 檔\n";
+                }
+                [$c3, $rows3] = http_get_json(TWSE_HOLIDAYS_URL, [], 30);
+                if ($c3 < 400 && is_array($rows3)) {
+                    echo '證交所開休市表：' . store_twse_holidays(twse_parse_holidays($rows3)) . " 個休市日\n";
+                }
+            } catch (Throwable $e) {
+                echo "產業別或開休市表沒抓到：{$e->getMessage()}\n";
+            }
+        }
         exit(0);
     case 'invite':
         print_invites(admin_create_invites(null, (int)($args[1] ?? 1), $days));

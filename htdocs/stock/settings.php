@@ -1,5 +1,5 @@
 <?php
-// 設定頁：富果金鑰、邀請碼、追蹤板塊（最多 5 個）、重設模擬資金
+// 設定頁：富果金鑰、邀請碼、追蹤板塊（最多 SECTOR_MAX = 7 個）、重設模擬資金、變更密碼
 declare(strict_types=1);
 require __DIR__ . '/api/_bootstrap.php';
 require __DIR__ . '/api/_auth.php';
@@ -35,8 +35,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     break;
                 case 'sectors':
                     $codes = array_values(array_unique(array_filter(array_map('strval', (array)($_POST['sector'] ?? [])))));
-                    if (count($codes) > 5) {
-                        throw new UserError('最多追蹤 5 個板塊');
+                    if (count($codes) > SECTOR_MAX) {
+                        throw new UserError('最多追蹤 ' . SECTOR_MAX . ' 個板塊');
                     }
                     $valid = db()->query('SELECT code FROM sectors')->fetchAll(PDO::FETCH_COLUMN);
                     foreach ($codes as $c) {
@@ -171,11 +171,11 @@ $registerUrl = 'register.php?code=';
 
   <section class="panel">
     <h2>追蹤板塊</h2>
-    <p class="muted">最多 5 個產業。板塊代表股為前一日成交值前 10 名（收盤後從證交所 STOCK_DAY_ALL 更新）。板塊模組之後加入；目前先記錄你要追蹤哪些板塊。</p>
-    <form method="post" class="sector-form">
+    <p class="muted">最多 <?= SECTOR_MAX ?> 個產業。每個板塊盤中輪流更新前一交易日成交值最高的 10 檔代表股；追蹤超過 5 個板塊時，每板塊減為 8／7 檔，總數維持 50 檔內，更新速度不變。儀表板與熱力圖會用這裡的板塊。</p>
+    <form method="post" class="sector-form" id="sectors">
       <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
       <input type="hidden" name="action" value="sectors">
-      <?php for ($i = 0; $i < 5; $i++): ?>
+      <?php for ($i = 0; $i < SECTOR_MAX; $i++): ?>
         <label>第 <?= $i + 1 ?> 個
           <select name="sector[]">
             <option value="">不追蹤</option>

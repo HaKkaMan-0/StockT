@@ -60,6 +60,8 @@ class UserFeed
     private int $sectorCursor = 0;       // 板塊輪詢：下一輪從哪一檔接著抓
     private array $sectorList = [];
     private int $sectorListAt = 0;
+    private int $roundStart = 0;         // 實測一輪：本輪開始時間（tech 2.1.4）
+    private array $roundList = [];       // 本輪開始時的代表股清單
 
     const QUOTE_BUDGET = 20;
 
@@ -90,6 +92,8 @@ class UserFeed
             'last' => array_filter($this->last, fn($t) => $t > $now - 86400),
             'quoteCalls' => $this->quoteCalls,
             'sectorCursor' => $this->sectorCursor,
+            'roundStart' => $this->roundStart,
+            'roundList' => $this->roundList,
         ];
     }
 
@@ -98,6 +102,8 @@ class UserFeed
         $this->last = (array)($st['last'] ?? []);
         $this->quoteCalls = array_values((array)($st['quoteCalls'] ?? []));
         $this->sectorCursor = (int)($st['sectorCursor'] ?? 0);
+        $this->roundStart = (int)($st['roundStart'] ?? 0);
+        $this->roundList = array_values(array_map('strval', (array)($st['roundList'] ?? [])));
     }
 
     public function isMock(): bool
@@ -174,10 +180,61 @@ class UserFeed
             }
             if ($fetch($s) === false) {
                 $this->sectorCursor = $idx;
+                $this->measureRound($list);
                 return;
             }
         }
         $this->sectorCursor = 0;
+        $this->measureRound($list);
+    }
+
+    /**
+     * 實測一輪秒數（tech 2.1.4）：盤中每次 pollSectors() 結束時檢查本輪的代表股是不是都抓過了。
+     * 用「>」：上一輪結束那一秒剛抓的幾檔 last = roundStart，不能算進新一輪。
+     */
+    private function measureRound(array $list): void
+    {
+        if (!is_trading_time() || !$list) {
+            return;
+        }
+        $now = now_ts();
+        if ($this->roundStart === 0 || $this->roundList !== $list) {
+            $this->roundStart = $now;
+            $this->roundList = $list;
+            return;
+        }
+        foreach ($list as $s) {
+            if (($this->last["q:$s"] ?? 0) <= $this->roundStart) {
+                return;
+            }
+        }
+        state_set("sector_round:{$this->uid}", json_encode(['s' => $now - $this->roundStart, 'n' => count($list), 'date' => local_dt()->format('Y-m-d')]));
+        $this->roundStart = $now;
+    }
+
+    /** 收盤補抓（tech 2.1.5）：交易日 13:31～14:30，fetched_at 早於 13:31 的代表股各抓 1 次 */
+    private function closeRefetch(): void
+    {
+        $d = local_dt();
+        $hm = (int)$d->format('Hi');
+        if (config('force_market_open') || !is_trading_day($d) || $hm < 1331 || $hm >= 1430) {
+            return;
+        }
+        $cut = day_ts($d->format('Y-m-d'), '13:31');
+        foreach ($this->sectorSymbols() as $s) {
+            $row = read_quote_row($this->uid, $s);
+            if ($row && (int)$row['fetched_at'] >= $cut) {
+                continue;
+            }
+            if (isset($this->last["close:$s"]) && $this->last["close:$s"] >= $cut) {
+                continue; // 今天補抓過（抓失敗也不再重試）
+            }
+            if (rate_used($this->uid) >= (int)config('fugle_rate_limit')) {
+                return;
+            }
+            $this->last["close:$s"] = now_ts();
+            $this->restQuote($s);
+        }
     }
 
     public function tick(): void
@@ -340,6 +397,8 @@ class UserFeed
                 return true;
             }, $open ? 60 : 3600);
         }
+        // 5. 收盤補抓（13:31～14:30，額度閒置時）
+        $this->closeRefetch();
     }
 
     private function restQuote(string $s): void
@@ -544,9 +603,25 @@ function daily_stock_day_all(): void
             throw new UserError("HTTP $code");
         }
         $parsed = twse_parse_stock_day_all($rows, $today);
-        store_stock_day_all($parsed);
+        $date = store_stock_day_all($parsed);
+        if ($date !== null && $date < $today) {
+            // 證交所還沒更新今天的資料：16:00 前 30 分鐘後再試；16:00 後還是舊的 → 今天沒有交易（臨時休市，tech 1.0.2）
+            if ((int)$d->format('Hi') < 1600) {
+                logmsg("證交所 STOCK_DAY_ALL 還是 {$date} 的資料，30 分鐘後再試");
+                return;
+            }
+            mark_closed_today('no_twse_data');
+        }
         state_set('stock_day_all', $today);
         logmsg('證交所 STOCK_DAY_ALL：' . count($parsed) . ' 檔');
+        try {
+            [$c2, $rows2] = http_get_json(TWSE_COMPANIES_URL, [], 30);
+            if ($c2 < 400 && is_array($rows2)) {
+                logmsg('上市公司產業別：' . store_industries(twse_parse_industries($rows2)) . ' 檔');
+            }
+        } catch (Throwable $e) {
+            logmsg("上市公司產業別失敗：{$e->getMessage()}");
+        }
     } catch (Throwable $e) {
         logmsg("證交所 STOCK_DAY_ALL 失敗：{$e->getMessage()}（30 分鐘後重試）");
     }
@@ -655,7 +730,147 @@ function engine_inline_tick(int $uid): void
         $feed->tick();
         state_set("inline_state:$uid", json_encode($feed->exportState()));
         daily_expire();
+        daily_twse_holidays();
+        detect_closed_today();
+        daily_equity_snapshots(true);
     } catch (Throwable $e) {
         error_log("[stock] 行情更新（網頁）使用者 {$uid}：" . $e->getMessage());
     }
+}
+
+// ---------------------------------------------------------------- 儀表板：休市日、臨時休市、資產快照（tech 1.0.2、1.2）
+
+const TWSE_HOLIDAYS_URL = 'https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule';
+
+/** 證交所開休市表：每天一次（任何時段），失敗 6 小時後重試；結果合併存 app_state twse_holidays */
+function daily_twse_holidays(): void
+{
+    $today = local_dt()->format('Y-m-d');
+    $done = state_get('twse_holidays_at');
+    if ($done && str_starts_with($done['value'], $today)) {
+        return;
+    }
+    $try = state_get('twse_holidays_try');
+    if ($try && $try['at'] > now_ts() - 6 * 3600) {
+        return;
+    }
+    $url = config('twse_holidays_url') ?? TWSE_HOLIDAYS_URL; // 測試設成空字串＝不連網
+    if ($url === '') {
+        return;
+    }
+    state_set('twse_holidays_try', $today);
+    try {
+        [$code, $rows] = http_get_json($url, [], 8);
+        if ($code >= 400 || !is_array($rows)) {
+            throw new UserError("HTTP $code");
+        }
+        $n = store_twse_holidays(twse_parse_holidays($rows));
+        logmsg("證交所開休市表：{$n} 個休市日");
+    } catch (Throwable $e) {
+        logmsg("證交所開休市表失敗：{$e->getMessage()}（6 小時後重試）");
+    }
+}
+
+/** 寫入「今天休市」（reason：no_trade_data／no_twse_data／admin） */
+function mark_closed_today(string $reason): void
+{
+    state_set('closed_today', json_encode(['date' => local_dt()->format('Y-m-d'), 'reason' => $reason]));
+    market_holidays_reload();
+    logmsg("判定今天休市（{$reason}）");
+}
+
+/**
+ * 臨時休市（颱風）：平日 09:10 後，某個使用者今天 09:00 後從富果抓到的報價 ≥ 3 檔、而且全部不是今天的 → 今天休市。
+ * 模擬行情一律是今天，不會觸發。
+ */
+function detect_closed_today(): void
+{
+    $d = local_dt();
+    if (config('force_market_open') || !is_trading_day($d) || (int)$d->format('Hi') < 910) {
+        return;
+    }
+    $today = $d->format('Y-m-d');
+    $st = db()->prepare("SELECT user_id, COUNT(*) AS n, SUM(CASE WHEN trade_date = ? THEN 1 ELSE 0 END) AS today
+                         FROM quote_cache WHERE source = 'fugle' AND fetched_at >= ? GROUP BY user_id");
+    $st->execute([$today, day_ts($today, '09:00')]);
+    foreach ($st->fetchAll() as $r) {
+        if ((int)$r['n'] >= 3 && (int)$r['today'] === 0) {
+            mark_closed_today('no_trade_data');
+            return;
+        }
+    }
+}
+
+/**
+ * 資產快照（tech 1.2）：交易日 14:35 後（worker：今天的 STOCK_DAY_ALL 已匯入或過了 15:30）每人寫一筆，一天一次。
+ * 收盤價依序：今天的 daily_value → 今天 13:31 後的報價 → 快取最後價格（partial + 1）。
+ */
+function daily_equity_snapshots(bool $inline = false): void
+{
+    $d = local_dt();
+    $today = $d->format('Y-m-d');
+    $hm = (int)$d->format('Hi');
+    if (!is_trading_day($d) || $hm < 1435) {
+        return;
+    }
+    $s = state_get('equity_snap');
+    if ($s && $s['value'] === $today) {
+        return;
+    }
+    if (!$inline && $hm < 1530) {
+        $st = db()->prepare('SELECT 1 FROM daily_value WHERE date = ? LIMIT 1');
+        $st->execute([$today]);
+        if (!$st->fetchColumn()) {
+            return; // 等證交所收盤資料，最晚 15:30
+        }
+    }
+    $n = 0;
+    foreach (db()->query('SELECT user_id FROM sim_accounts')->fetchAll(PDO::FETCH_COLUMN) as $uid) {
+        write_equity_snapshot((int)$uid, $today);
+        $n++;
+    }
+    state_set('equity_snap', $today);
+    logmsg("資產快照：{$n} 人");
+}
+
+/** 一個人一天的資產快照（INSERT OR REPLACE） */
+function write_equity_snapshot(int $uid, string $date): void
+{
+    $a = account_row($uid);
+    $cash = (int)$a['cash'];
+    $realized = array_sum(realized_by_symbol($uid));
+    $cut = day_ts($date, '13:31');
+    $st = db()->prepare('SELECT symbol, qty_shares, avg_cost FROM positions WHERE user_id = ?');
+    $st->execute([$uid]);
+    $close = db()->prepare('SELECT close FROM daily_value WHERE date = ? AND symbol = ?');
+    $mv = 0;
+    $unreal = 0;
+    $partial = 0;
+    $count = 0;
+    foreach ($st->fetchAll() as $p) {
+        $sym = $p['symbol'];
+        $shares = (int)$p['qty_shares'];
+        $count++;
+        $close->execute([$date, $sym]);
+        $price = $close->fetchColumn();
+        $close->closeCursor();
+        if ($price === false || $price === null) {
+            $q = read_quote_row($uid, $sym);
+            $price = $q['price'] ?? null;
+            $fresh = $q && $price !== null && ($q['trade_date'] ?? null) === $date && (int)$q['fetched_at'] >= $cut;
+            if (!$fresh) {
+                $partial++;
+            }
+        }
+        if ($price === null) {
+            continue;
+        }
+        $value = trade_amount((float)$price, $shares);
+        $net = $value - calc_fee($value, is_odd($shares)) - calc_tax($value, $sym);
+        $mv += $value;
+        $unreal += $net - (int)round((float)$p['avg_cost'] * $shares);
+    }
+    db()->prepare('INSERT OR REPLACE INTO equity_snapshots (user_id, date, equity, cash, market_value, realized, unrealized, positions, partial, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        ->execute([$uid, $date, $cash + $mv, $cash, $mv, $realized, $unreal, $count, $partial, now_local()]);
 }
