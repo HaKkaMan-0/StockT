@@ -62,7 +62,33 @@
     return items.find((it) => it.name === q) || items[0] || null;
   }
 
-  const api = { row2, optionLabel, validSectorParam, pickForEnter };
+  /** 前端快取鍵：和伺服器同樣正規化（全形英數空白轉半形、去控制字元、去頭尾空白、連續空白合一） */
+  function normQ(q) {
+    return String(q || '').replace(/[\uFF01-\uFF5E]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, ' ')
+      .replace(/[\u0000-\u001F\u007F]/g, '').trim().replace(/\s+/g, ' ');
+  }
+
+  /** sectors.php 的結果 → 下拉的列（kind：item 可選、err 可選〔讀取失敗，Enter 重試〕、bad／none／more／loading 不能選） */
+  function resultRows(r) {
+    if (r.ok) {
+      const out = r.ok.items.map((it) => ({ kind: 'item', it }));
+      if (!r.ok.items.length) out.push({ kind: 'none', text: `找不到「${r.ok.q}」的產業` });
+      if (r.ok.more > 0) out.push({ kind: 'more', text: `還有 ${r.ok.more} 個產業，請多打幾個字` });
+      return out;
+    }
+    if (r.bad) return [{ kind: 'bad', text: '⚠ ' + r.bad }];
+    return [{ kind: 'err', text: '⚠ 讀取失敗，按 Enter 重試' }];
+  }
+  /** ↓／↑：在可選的列之間移動，頭尾循環；沒有可選的列回 -1 */
+  function moveSel(rows, sel, down) {
+    const idx = rows.map((r, i) => (r.kind === 'item' || r.kind === 'err' ? i : -1)).filter((i) => i >= 0);
+    if (!idx.length) return -1;
+    const cur = idx.indexOf(sel);
+    if (cur < 0) return down ? idx[0] : idx[idx.length - 1];
+    return down ? idx[(cur + 1) % idx.length] : idx[(cur - 1 + idx.length) % idx.length];
+  }
+
+  const api = { row2, optionLabel, validSectorParam, pickForEnter, normQ, resultRows, moveSel };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   root.HSearchText = api;
 
@@ -97,7 +123,6 @@
       const announce = (t) => { live.textContent = ''; setTimeout(() => { live.textContent = t; }, 30); };
       HM.announce = announce;
 
-      const selectable = (r) => r.kind === 'item' || r.kind === 'err';
       function place() {
         const r = input.getBoundingClientRect();
         dd.style.left = `${r.left}px`;
@@ -134,18 +159,14 @@
       }
       function setRows(r) { rows = r; sel = -1; drawList(); openList(); }
 
-      function fromData(d) {
-        const out = d.items.map((it) => ({ kind: 'item', it }));
-        if (!d.items.length) out.push({ kind: 'none', text: `找不到「${d.q}」的產業` });
-        if (d.more > 0) out.push({ kind: 'more', text: `還有 ${d.more} 個產業，請多打幾個字` });
-        return out;
-      }
+      const fromData = (d) => resultRows({ ok: d });
       /** 查詢：回傳 {ok:data}｜{bad:訊息(400)}｜{err:true} */
-      async function fetchQ(q) {
+      async function fetchQ(raw) {
+        const q = normQ(raw);
+        const my = ++seq;      // 命中快取也要讓進行中的舊請求作廢（晚到的不能蓋掉新的）
+        ctrl?.abort();
         const c = cache.get(q);
         if (c && Date.now() - c.at < SEARCH_CACHE_MS) return { ok: c.data };
-        const my = ++seq;
-        ctrl?.abort();
         ctrl = new AbortController();
         try {
           const res = await fetch('api/sectors.php?q=' + encodeURIComponent(q), { signal: ctrl.signal, credentials: 'same-origin', headers: { Accept: 'application/json' } });
@@ -163,12 +184,11 @@
       }
       async function suggest(showLoading = true) {
         const q = input.value;
-        if (showLoading && !cache.has(q)) setRows([{ kind: 'loading', text: '搜尋中…' }]);
+        if (showLoading && !cache.has(normQ(q))) setRows([{ kind: 'loading', text: '搜尋中…' }]);
         const r = await fetchQ(q);
         if (r.stale) return r;
-        if (r.ok) { lastData = r.ok; setRows(fromData(r.ok)); }
-        else if (r.bad) setRows([{ kind: 'bad', text: '⚠ ' + r.bad }]);
-        else setRows([{ kind: 'err', text: '⚠ 讀取失敗，按 Enter 重試' }]);
+        if (r.ok) lastData = r.ok;
+        setRows(resultRows(r));
         return r;
       }
       async function retry() {
@@ -245,10 +265,9 @@
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
           if (dd.hidden) { suggest(); return; }
-          const idx = rows.map((r, i) => (selectable(r) ? i : -1)).filter((i) => i >= 0);
-          if (!idx.length) return;
-          const cur = idx.indexOf(sel);
-          sel = e.key === 'ArrowDown' ? idx[(cur + 1) % idx.length] : idx[(cur - 1 + idx.length) % idx.length];
+          const next = moveSel(rows, sel, e.key === 'ArrowDown');
+          if (next < 0) return;
+          sel = next;
           drawList();
         } else if (e.key === 'Enter') {
           e.preventDefault();

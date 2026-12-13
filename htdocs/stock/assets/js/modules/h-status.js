@@ -23,7 +23,7 @@ Modules.register('h-status', {
 
     function render() {
       const d = HM.state.data;
-      if (!d) { box.replaceChildren(D.skeleton(2)); return; }
+      if (!d) { box.replaceChildren(HM.state.error ? D.error(() => HM.refresh()) : D.skeleton(2)); return; }
       const st = d.status || {};
       const notes = d.notes || [];
       if (st.worker_alive === false || st.engine === 'down') {
@@ -51,10 +51,15 @@ Modules.register('h-status', {
         items.push(tag(label, false));
         if (d.session === 'holiday') items.push(el('span', {}, `休市${st.holiday_name ? `（${st.holiday_name}）` : ''}，下個交易日 ${D.mmdd(st.next_trading_day)}`));
         items.push(el('span', {}, `盤後：證交所收盤資料（${D.mmdd(d.trade_date)}），只有上市`));
+        // 盤後順序（art 2-6）：時段｜休市｜盤後句｜不含上櫃｜每板塊｜面積｜ⓘ
+        items.push(el('span', {}, '不含上櫃：上櫃的免費盤後資料來源尚未確認'));
         items.push(el('span', {}, d.top === 0 ? '每板塊全部' : `每板塊依成交值前 ${d.top} 檔`));
+        if (sizeCode) items.push(el('span', {}, sizeText(d, sizeCode)));
       }
-      if (sizeCode) items.push(el('span', {}, sizeText(d, sizeCode)));
-      items.push(el('span', {}, '不含上櫃：上櫃的免費盤後資料來源尚未確認'));
+      if (liveLike) {
+        if (sizeCode) items.push(el('span', {}, sizeText(d, sizeCode)));
+        items.push(el('span', {}, '不含上櫃：上櫃的免費盤後資料來源尚未確認'));
+      }
       if (st.engine === 'inline') items.push(el('span', {}, '未開啟行情程式：分頁在背景時不會更新'));
       items.push(D.info(() => {
         const l = [];

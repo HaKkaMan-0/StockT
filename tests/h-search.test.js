@@ -77,6 +77,25 @@ t('Enter：「24 半導」只用兩位代碼、全名相同優先、否則第一
   assert.strictEqual(H.pickForEnter('zzz', []), null);
 });
 
+t('其他錯誤（v5.2）：下拉只有 1 列可選的 option「⚠ 讀取失敗，按 Enter 重試」，↓ 選得到', () => {
+  const rows = H.resultRows({ err: true });
+  assert.deepStrictEqual(rows, [{ kind: 'err', text: '⚠ 讀取失敗，按 Enter 重試' }]);
+  assert.strictEqual(H.moveSel(rows, -1, true), 0);
+  assert.strictEqual(H.moveSel(rows, 0, true), 0);
+});
+t('400 錯誤列不能選：↓ 跳過', () => {
+  const rows = H.resultRows({ bad: '搜尋字太長（最多 20 字）' });
+  assert.deepStrictEqual(rows, [{ kind: 'bad', text: '⚠ 搜尋字太長（最多 20 字）' }]);
+  assert.strictEqual(H.moveSel(rows, -1, true), -1);
+});
+t('結果列：沒結果、還有 n 個產業都不能選；↓↑ 頭尾循環', () => {
+  const rows = H.resultRows({ ok: { q: '業', more: 9, items: [{ code: '01' }, { code: '02' }] } });
+  assert.deepStrictEqual(rows.map((r) => r.kind), ['item', 'item', 'more']);
+  assert.strictEqual(H.moveSel(rows, 1, true), 0);
+  assert.strictEqual(H.moveSel(rows, 0, false), 1);
+  assert.deepStrictEqual(H.resultRows({ ok: { q: 'zzz', more: 0, items: [] } }), [{ kind: 'none', text: '找不到「zzz」的產業' }]);
+});
+t('前端快取鍵和伺服器同樣正規化', () => assert.strictEqual(H.normQ('  ２４　半導 '), '24 半導'));
 t('h-status ⓘ：untracked、universe all、per_sector 7 → 有 per_sector_reduced', () => assert(S.perSectorReduced({ universe: 'all', mode_reason: 'untracked', per_sector: 7 })));
 t('h-status ⓘ：reps、per_sector 10 → 沒有', () => assert(!S.perSectorReduced({ universe: 'reps', mode_reason: null, per_sector: 10 })));
 t('h-status ⓘ：盤後 all（per_sector null）→ 沒有', () => assert(!S.perSectorReduced({ universe: 'all', mode_reason: null, per_sector: null })));

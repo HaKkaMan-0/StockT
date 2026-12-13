@@ -13,6 +13,10 @@ $set('2026-12-14 13:29:59'); check('13:29:59 盤中', market_session(), 'open');
 $set('2026-12-14 13:30:00'); check('13:30 收盤', market_session(), 'closed');
 $set('2026-12-13 10:00:00'); check('週日 休市', [market_session(), holiday_info(local_dt())['reason']], ['holiday', 'weekend']);
 
+echo "休市日：config holidays（來源 2；測試設定 holidays = 2027-01-01）\n";
+$set('2027-01-01 10:00:00');
+check('只有 config 時：休市、reason config、沒有名稱', [market_session(), holiday_info(local_dt())], ['holiday', ['reason' => 'config', 'name' => null]]);
+
 echo "休市日：證交所開休市表（1.0.2 來源 1）\n";
 $rows = [
     ['Name' => '中華民國開國紀念日', 'Date' => '1160101', 'Weekday' => '五', 'Description' => ''],
@@ -61,6 +65,34 @@ foreach (['2404', '2405', '2406'] as $s) dash_quote($uid2, $s, 100, 99, 1);
 detect_closed_today();
 market_holidays_reload();
 check('有今天的報價不會誤判', market_session(), 'open');
+
+mark_closed_today('no_twse_data');
+market_holidays_reload();
+check('16:00 後證交所仍是舊資料 → no_twse_data', holiday_info(local_dt())['reason'], 'no_twse_data');
+db()->exec("DELETE FROM app_state WHERE key = 'closed_today'");
+market_holidays_reload();
+
+echo "收盤補抓（2.1.5）：13:31～14:30、每檔只抓一次\n";
+$fug = dash_user('fugler', ['24']);
+db()->prepare('UPDATE users SET fugle_key_enc = ? WHERE id = ?')->execute([encrypt_secret('KEY'), $fug]);
+$feedF = new UserFeed($fug, 'KEY', true);
+$closeKeys = fn() => array_values(array_filter(array_keys($feedF->exportState()['last']), fn($k) => str_starts_with($k, 'close:')));
+$m = new ReflectionMethod(UserFeed::class, 'closeRefetch');
+$m->setAccessible(true);
+$set('2026-12-16 13:20:00');
+$m->invoke($feedF);
+check('13:31 前不補抓', $closeKeys(), []);
+$set('2026-12-16 13:40:00');
+ob_start(); $m->invoke($feedF); ob_end_clean();
+check('13:40：每檔代表股補抓一次（測試設定的富果網址連不到，也只試一次）', count($closeKeys()), 10);
+$GLOBALS['MARKET_NOW'] += 60;
+$before = $feedF->exportState()['last'];
+ob_start(); $m->invoke($feedF); ob_end_clean();
+check('同一天不重抓', array_intersect_key($feedF->exportState()['last'], array_flip($closeKeys())), array_intersect_key($before, array_flip($closeKeys())));
+$feedG = new UserFeed($fug, 'KEY', true);
+$set('2026-12-16 14:31:00');
+$m->invoke($feedG);
+check('14:30 後不補抓', array_values(array_filter(array_keys($feedG->exportState()['last']), fn($k) => str_starts_with($k, 'close:'))), []);
 
 echo "實測一輪（2.1.4）：網頁順便跑（模擬行情）\n";
 db()->exec("DELETE FROM quote_cache");

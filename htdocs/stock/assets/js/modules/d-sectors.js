@@ -1,6 +1,6 @@
 /* d-sectors 追蹤板塊摘要（art 1-7、tech 1.7）：每板塊一欄、等距展開（最多 7 欄），欄頭連熱力圖，per_sector 個等大方塊連看盤。 */
 Modules.register('d-sectors', {
-  title: '追蹤板塊',
+  title: '追蹤板塊摘要',
   mount(body, ctx) {
     const { el } = U;
     const right = D.headRight(ctx);
@@ -26,12 +26,12 @@ Modules.register('d-sectors', {
       const em = fs;
       let room = w - 10 - (t.state === 'stale' ? 12 : 0);
       const code = t.symbol;
-      room -= code.length * 0.62 * em;
+      room -= D.textWidth(code, em, 600);
       if (room < 0) return;
       tile.appendChild(el('span', { class: 'c' }, code));
       const full = D.tilePct(t, false);
-      const short = t.level === 'ul' || t.level === 'dl' ? D.tilePct(t, true) : D.tilePct(t, true);
-      const widthOf = (s) => [...s].reduce((a, ch) => a + (/[一-鿿▲▼]/.test(ch) ? 1 : 0.6) * em, 0);
+      const short = D.tilePct(t, true);
+      const widthOf = (s) => D.textWidth(s, em, 500);
       let pct = null;
       if (widthOf(full) + 6 <= room) pct = full; else if (widthOf(short) + 6 <= room) pct = short;
       if (pct !== null) room -= widthOf(pct) + 6;
@@ -43,6 +43,7 @@ Modules.register('d-sectors', {
       date.hidden = data.mode !== 'eod';
       date.textContent = `${D.mmdd(data.trade_date)} 收盤`;
       stale.hidden = !data.sectors.some((s) => s.stale > 0) || Store.get('feedDown');
+      stale.textContent = D.staleText(data.sectors.flatMap((s) => s.t.filter((x) => x.state === 'stale').map((x) => x.updated_at)));
       if (!data.sector_count) {
         body.replaceChildren(D.empty('', [`還沒有追蹤板塊，到設定頁選最多 ${data.sector_max} 個 ›`, 'settings.php#sectors']));
         return;
@@ -60,7 +61,7 @@ Modules.register('d-sectors', {
       const grid = el('div', { class: 'dsg', style: `grid-template-columns:repeat(${cols},minmax(0,1fr))` });
       data.sectors.forEach((s) => {
         const counts = `▲${s.up} ▼${s.down} ＝${s.flat}`;
-        const head = el('a', { class: 'dsl', href: `heatmap.php?sector=${s.code}`, title: s.name, 'aria-label': `${s.name}，平均${s.avg_pct > 0 ? '上漲' : s.avg_pct < 0 ? '下跌' : ''} ${D.spct(s.avg_pct)}，上漲 ${s.up} 檔、下跌 ${s.down} 檔、平盤 ${s.flat} 檔` },
+        const head = el('a', { class: 'dsl', href: `heatmap.php?sector=${s.code}`, title: s.name, 'aria-label': `${s.name}，${D.avgWords(s.avg_pct)}，上漲 ${s.up} 檔、下跌 ${s.down} 檔、平盤 ${s.flat} 檔` },
           el('span', { class: 'nm' }, s.name),
           el('span', { class: 'av' }, el('span', { class: D.tone(s.avg_pct) }, s.avg_pct === null ? '—' : D.apct(s.avg_pct)), colW >= 150 ? el('span', { class: 'cnt' }, counts) : null));
         const col = el('div', { class: 'dsx', role: 'group', 'aria-label': s.name }, head);

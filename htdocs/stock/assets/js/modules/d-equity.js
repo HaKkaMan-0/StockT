@@ -6,10 +6,11 @@ Modules.register('d-equity', {
     const NS = 'http://www.w3.org/2000/svg';
     const ranges = [['1w', '1週'], ['1m', '1月'], ['3m', '3月'], ['all', '全部']];
     let range = '1m';
+    let pick = () => {};
     let data = null;
     let nowEq = null; // 今天的點跟著帳戶 5／30 秒更新
     const chips = el('span', { class: 'hd-chips', role: 'group', 'aria-label': '區間' });
-    ranges.forEach(([k, t]) => chips.appendChild(el('button', { type: 'button', 'aria-pressed': String(k === range), onclick: () => { range = k; [...chips.children].forEach((b, i) => b.setAttribute('aria-pressed', String(ranges[i][0] === k))); Poller.now('d-equity'); } }, t)));
+    ranges.forEach(([k, t]) => chips.appendChild(el('button', { type: 'button', 'aria-pressed': String(k === range), onclick: () => pick(k) }, t)));
     const errMark = el('span', { class: 'danger', hidden: true, title: '' }, '⚠');
     D.headRight(ctx).append(errMark, chips);
     body.append(D.skeleton(3));
@@ -72,6 +73,7 @@ Modules.register('d-equity', {
       if (!pts.length) {
         // 空狀態：start 與 now 兩點虛線
         svg.append(svgEl('line', { x1: X(series[0].date), y1: Y(series[0].eq), x2: X(last.date), y2: Y(last.eq), stroke: 'var(--text-2)', 'stroke-dasharray': '4 4', 'stroke-width': 1.5 }));
+        [series[0], last].forEach((p) => svg.append(svgEl('circle', { cx: X(p.date), cy: Y(p.eq), r: 3, fill: 'var(--text-2)' })));
         const m = svgEl('text', { x: (W - padR) / 2, y: Math.max(padT + 14, Y(base) - 28), 'text-anchor': 'middle', class: 'eq-empty' });
         m.textContent = '每天收盤後記一筆，明天起會有走勢';
         svg.append(m);
@@ -106,7 +108,7 @@ Modules.register('d-equity', {
       bt.setAttribute('y', Y(base) + 13);
       const lx = Math.min(W - padR - 4, X(last.date));
       const ly = Y(last.eq) - 8 < padT + 10 ? Y(last.eq) + 16 : Y(last.eq) - 8;
-      const label = svgEl('text', { x: lx - 4, y: ly, 'text-anchor': 'end', style: `font-size:12px;font-weight:600;fill:var(--${last.eq >= base ? 'up' : 'down'})` });
+      const label = svgEl('text', { x: lx - 4, y: ly, 'text-anchor': 'end', style: `font-size:12px;font-weight:600;fill:var(--${last.eq > base ? 'up' : last.eq < base ? 'down' : 'flat'})` });
       label.textContent = D.money(last.eq);
       svg.append(label);
       requestAnimationFrame(() => {
@@ -132,15 +134,25 @@ Modules.register('d-equity', {
       body.replaceChildren(top, svg);
     }
 
+    let busy = false;
+    let again = false;
+    pick = (k) => { range = k; [...chips.children].forEach((b, i) => b.setAttribute('aria-pressed', String(ranges[i][0] === k))); if (busy) again = true; else Poller.now('d-equity'); };
     Poller.every('d-equity', 600000, async () => {
+      busy = true;
+      const want = range;
       try {
-        data = await API.get(`equity.php?range=${range}`);
+        const d = await API.get(`equity.php?range=${want}`);
+        if (want !== range) { again = true; return; } // 請求中切了區間：丟掉舊的
+        data = d;
         nowEq = null;
         errMark.hidden = true;
         render();
       } catch (e) {
         if (!data) body.replaceChildren(D.error(() => Poller.now('d-equity')));
         else { errMark.hidden = false; errMark.title = e.message; }
+      } finally {
+        busy = false;
+        if (again) { again = false; setTimeout(() => Poller.now('d-equity'), 0); }
       }
     });
     const off = Store.on('account', (a) => { if (data?.now) { nowEq = a.equity; render(); } });

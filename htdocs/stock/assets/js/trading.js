@@ -12,7 +12,14 @@
 
   async function loadAccount() {
     const quotes = [...users.account.values()].some((o) => o.quotes);
-    const d = await API.get('positions.php' + (quotes ? '?quotes=1' : ''));
+    let d;
+    try {
+      d = await API.get('positions.php' + (quotes ? '?quotes=1' : ''));
+    } catch (e) {
+      Store.set('accountError', e.message); // 儀表板：沒有舊資料時顯示「⚠ 讀取失敗」＋重試，有舊資料時標題列 ⚠
+      throw e;
+    }
+    if (Store.get('accountError')) Store.set('accountError', null);
     Store.set('account', d.account);
     Store.set('positions', d.positions);
   }

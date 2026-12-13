@@ -732,7 +732,7 @@ function engine_inline_tick(int $uid): void
         daily_expire();
         daily_twse_holidays();
         detect_closed_today();
-        daily_equity_snapshots(true);
+        daily_equity_snapshots(true, $uid);
     } catch (Throwable $e) {
         error_log("[stock] 行情更新（網頁）使用者 {$uid}：" . $e->getMessage());
     }
@@ -774,7 +774,9 @@ function daily_twse_holidays(): void
 /** 寫入「今天休市」（reason：no_trade_data／no_twse_data／admin） */
 function mark_closed_today(string $reason): void
 {
-    state_set('closed_today', json_encode(['date' => local_dt()->format('Y-m-d'), 'reason' => $reason]));
+    $today = local_dt()->format('Y-m-d');
+    state_set('closed_today', json_encode(['date' => $today, 'reason' => $reason]));
+    db()->prepare('DELETE FROM equity_snapshots WHERE date = ?')->execute([$today]); // 非交易日不留快照
     market_holidays_reload();
     logmsg("判定今天休市（{$reason}）");
 }
@@ -802,10 +804,11 @@ function detect_closed_today(): void
 }
 
 /**
- * 資產快照（tech 1.2）：交易日 14:35 後（worker：今天的 STOCK_DAY_ALL 已匯入或過了 15:30）每人寫一筆，一天一次。
+ * 資產快照（tech 1.2）：交易日 14:35 後（worker：今天的 STOCK_DAY_ALL 已匯入或過了 16:00）每人寫一筆，一天一次；
+ * 網頁順便跑模式只寫發出請求的那個人。
  * 收盤價依序：今天的 daily_value → 今天 13:31 後的報價 → 快取最後價格（partial + 1）。
  */
-function daily_equity_snapshots(bool $inline = false): void
+function daily_equity_snapshots(bool $inline = false, ?int $uid = null): void
 {
     $d = local_dt();
     $today = $d->format('Y-m-d');
@@ -813,20 +816,33 @@ function daily_equity_snapshots(bool $inline = false): void
     if (!is_trading_day($d) || $hm < 1435) {
         return;
     }
+    if ($inline) {
+        // 網頁順便跑：只寫發出請求的這個人，各自記今天寫過沒（tech 1.2）
+        if ($uid === null) {
+            return;
+        }
+        $st = db()->prepare('SELECT 1 FROM equity_snapshots WHERE user_id = ? AND date = ?');
+        $st->execute([$uid, $today]);
+        if (!$st->fetchColumn()) {
+            write_equity_snapshot($uid, $today);
+        }
+        return;
+    }
     $s = state_get('equity_snap');
     if ($s && $s['value'] === $today) {
         return;
     }
-    if (!$inline && $hm < 1530) {
+    if ($hm < 1600) {
+        // 等證交所今天的收盤；最晚 16:00（和「16:00 後還是舊資料＝今天休市」同一個時間，避免休市日先寫了快照）
         $st = db()->prepare('SELECT 1 FROM daily_value WHERE date = ? LIMIT 1');
         $st->execute([$today]);
         if (!$st->fetchColumn()) {
-            return; // 等證交所收盤資料，最晚 15:30
+            return;
         }
     }
     $n = 0;
-    foreach (db()->query('SELECT user_id FROM sim_accounts')->fetchAll(PDO::FETCH_COLUMN) as $uid) {
-        write_equity_snapshot((int)$uid, $today);
+    foreach (db()->query('SELECT user_id FROM sim_accounts')->fetchAll(PDO::FETCH_COLUMN) as $u) {
+        write_equity_snapshot((int)$u, $today);
         $n++;
     }
     state_set('equity_snap', $today);

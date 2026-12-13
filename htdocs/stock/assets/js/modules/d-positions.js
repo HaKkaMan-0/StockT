@@ -4,9 +4,11 @@ Modules.register('d-positions', {
   mount(body, ctx) {
     const { el } = U;
     const stale = el('span', { class: 'ds stale', hidden: true }, '延遲');
-    D.headRight(ctx).append(stale);
+    const errMark = el('span', { class: 'danger', hidden: true }, '⚠');
+    D.headRight(ctx).append(errMark, stale);
     body.append(D.skeleton(3));
     let pos = null;
+    const offErr = D.accountErrors(body, errMark, () => pos !== null);
     const ROW = 36, HEAD = 25;
 
     function staleTitle(p) {
@@ -43,9 +45,10 @@ Modules.register('d-positions', {
         el('colgroup', {}, el('col', { style: 'width:30%' }), el('col', { class: 'wide' }), el('col'), el('col'), el('col', { class: 'wide' }), el('col')),
         el('thead', {}, el('tr', {}, th('股票'), th('股數', 'wide'), th('現價'), th('漲跌%'), th('市值', 'wide'), th('未實現'))), tb));
       stale.hidden = !rows.some((p) => p.stale && p.price !== null) || Store.get('feedDown');
+      stale.textContent = D.staleText(rows.filter((p) => p.stale && p.price !== null).map((p) => p.updated_at));
     }
     const off = Store.on('positions', (p) => { pos = p; render(); });
     const release = Trading.use('account', { quotes: true });
-    return { destroy() { off(); release(); }, resize: render };
+    return { destroy() { off(); offErr(); release(); }, resize: render };
   },
 });

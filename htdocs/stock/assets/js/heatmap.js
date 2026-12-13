@@ -38,10 +38,22 @@
     return p.toString();
   }
 
+  // 請求進行中改了條件（篩選、工具列）：舊回應丟掉、做完立刻用新條件再要一次（tech 2.9.1、2.9.2）
+  let busy = false;
+  let pending = false;
   async function load() {
+    busy = true;
+    try { await loadOnce(); } finally {
+      busy = false;
+      if (pending) { pending = false; setTimeout(() => Poller.now('heatmap'), 0); }
+    }
+  }
+  async function loadOnce() {
     const q = query();
+    const filterAt = state.filter ? state.filter.code : null;
     try {
       const d = await API.get('heatmap.php' + (q ? '?' + q : ''));
+      if (query() !== q || (state.filter ? state.filter.code : null) !== filterAt) { pending = true; return; } // 條件變了：這份是舊的
       state.error = null;
       if (state.filter && d.filter) {
         state.filter = { code: d.filter.code, name: d.filter.name, tracked: d.filter.tracked };
@@ -56,7 +68,7 @@
         state.filter = null;
         state.urlError = '找不到這個產業代碼';
         emit('filter');
-        return load();
+        return loadOnce();
       }
       state.error = e.message;
       state.loading = false;
@@ -72,7 +84,7 @@
   window.HM = {
     state,
     on(k, fn) { (subs[k] = subs[k] || []).push(fn); return () => { subs[k] = subs[k].filter((f) => f !== fn); }; },
-    refresh() { Poller.now('heatmap'); },
+    refresh() { if (busy) pending = true; else Poller.now('heatmap'); },
     setFilter(f) {
       state.filter = { code: f.code, name: f.name, tracked: f.tracked };
       state.urlError = null;

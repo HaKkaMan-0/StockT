@@ -5,8 +5,8 @@
  * 點方塊：有 h-detail 時單擊選取、雙擊／Enter 到看盤；Space 選取；方向鍵、Home／End、PageUp／PageDown 移動（roving tabindex）。
  */
 Modules.register('h-map', {
-  title: '板塊熱力圖',
-  mount(body) {
+  title: '熱力圖主體',
+  mount(body, ctx) {
     const { el } = U;
     const map = el('div', { class: 'hm-map' });
     const skip = el('a', { class: 'hm-skip', href: '#', onclick: (e) => { e.preventDefault(); document.querySelector('.mod[data-id="h-sectors"] button')?.focus(); } }, '跳到板塊排行');
@@ -18,14 +18,18 @@ Modules.register('h-map', {
 
     const eod = () => HM.state.data?.mode === 'eod';
     /** 方塊上的字（art 4.3）：回傳 [代號字級, 名稱字級, 漲跌字級] 或 null */
+    // art 4.3：由大到小試；代號＋10 或漲跌＋10 放不下就往下一級（實際字寬），代號與漲跌不截斷
+    const LEVELS = [[200, 110, 20, 15, 15], [120, 64, 16, 13, 13], [96, 54, 13, 12, 12], [56, 40, 13, 0, 12], [40, 24, 12, 0, 0]];
     function textLevel(w, h, t) {
-      const lv = w >= 200 && h >= 110 ? [20, 15, 15] : w >= 120 && h >= 64 ? [16, 13, 13] : w >= 96 && h >= 54 ? [13, 12, 12]
-        : w >= 56 && h >= 40 ? [13, 0, 12] : w >= 40 && h >= 24 ? [12, 0, 0] : null;
-      if (!lv) return null;
       const room = w - 10 - (t.state === 'stale' ? 12 : 0);
-      if (t.symbol.length * 0.62 * lv[0] > room) return null;
-      if (lv[2] && D.tilePct(t, false).length * 0.6 * lv[2] > room) lv[2] = 0;
-      return lv;
+      const pct = D.tilePctFor(t, w);
+      for (const [mw, mh, c, n, p] of LEVELS) {
+        if (w < mw || h < mh) continue;
+        if (D.textWidth(t.symbol, c, 600) > room) continue;
+        if (p && D.textWidth(pct, p, 500) > room) continue;
+        return [c, n, p, pct];
+      }
+      return null;
     }
     function fillTile(a, t, rect) {
       const cls = `hm-tile hm-${t.level}${t.state === 'stale' ? ' hm-stale' : ''}`;
@@ -38,15 +42,17 @@ Modules.register('h-map', {
       if (lv) {
         a.appendChild(el('span', { class: 'l c', style: `font-size:${lv[0]}px` }, t.symbol));
         if (lv[1]) a.appendChild(el('span', { class: 'l n', style: `font-size:${lv[1]}px` }, t.name));
-        if (lv[2]) a.appendChild(el('span', { class: 'l p', style: `font-size:${lv[2]}px` }, D.tilePct(t, false)));
+        if (lv[2]) a.appendChild(el('span', { class: 'l p', style: `font-size:${lv[2]}px` }, lv[3]));
       }
       if (t.state === 'stale' && rect.w >= 24 && rect.h >= 24) a.appendChild(D.clock());
       if (HM.state.selected === t.symbol) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
     }
     function othersTile(o, sector, rect) {
-      const a = el('a', { class: 'hm-tile hm-flat', href: '#', style: `left:${rect.x}px;top:${rect.y}px;width:${rect.w}px;height:${rect.h}px`, tabindex: '-1',
-        'aria-label': `${sector.name} 其他 ${o.count} 檔，平均 ${D.spct(o.avg_pct)}；按一下看全部`,
-        onclick: (e) => { e.preventDefault(); HM.state.top = 0; HM.setFilter({ code: sector.code, name: sector.name, tracked: HM.state.filter?.tracked ?? true }); } });
+      // 「其他 n 檔」點了＝該板塊切到全部（top=0）；盤中篩選未追蹤板塊時不送 top（盤後控制不出現），所以不能點
+      const canExpand = HM.state.data?.mode_reason !== 'untracked';
+      const a = el(canExpand ? 'a' : 'span', { class: 'hm-tile hm-flat', href: canExpand ? '#' : null, style: `left:${rect.x}px;top:${rect.y}px;width:${rect.w}px;height:${rect.h}px`, tabindex: canExpand ? '-1' : null,
+        'aria-label': `${sector.name} 其他 ${o.count} 檔，平均 ${D.spct(o.avg_pct)}${canExpand ? '；按一下看全部' : ''}`,
+        onclick: canExpand ? (e) => { e.preventDefault(); HM.state.mode = HM.state.mode || 'eod'; HM.state.top = 0; HM.setFilter({ code: sector.code, name: sector.name, tracked: HM.state.data?.filter ? HM.state.data.filter.tracked : true }); } : null });
       if (rect.w >= 40 && rect.h >= 24) a.append(el('span', { class: 'l c', style: 'font-size:12px' }, `其他 ${o.count} 檔`), rect.h >= 40 ? el('span', { class: 'l p', style: 'font-size:12px' }, D.spct(o.avg_pct)) : '');
       a.addEventListener('mousemove', (e) => D.tip.show(e, [`${sector.name} 其他 ${o.count} 檔`, `平均 ${D.spct(o.avg_pct)}`, `成交值 ${D.yi(o.trade_value_sum)}`]));
       a.addEventListener('mouseleave', () => D.tip.hide());
@@ -90,10 +96,18 @@ Modules.register('h-map', {
       tiles = new Map(); order = []; structKey = '';
       map.replaceChildren(D.empty(text, link));
     }
+    const errMark = el('span', { class: 'danger', hidden: true }, '⚠');
+    D.headRight(ctx).append(errMark);
     function build() {
       const s = HM.state;
       const d = s.data;
-      if (!d) { if (!map.firstChild) map.replaceChildren(D.skeleton(3)); return; }
+      errMark.hidden = !(s.error && d);
+      errMark.title = s.error || '';
+      if (!d) {
+        if (s.error) { tiles = new Map(); order = []; structKey = ''; map.replaceChildren(D.error(() => HM.refresh())); }
+        else if (!map.firstChild) map.replaceChildren(D.skeleton(3));
+        return;
+      }
       if (s.view === 'list') { renderList(d); return; }
       if (!d.sectors.length) {
         if (!d.sector_count && !s.filter && !s.all) empty('', [`還沒有追蹤板塊，到設定頁選最多 ${d.sector_max} 個 ›`, 'settings.php#sectors']);
@@ -125,7 +139,7 @@ Modules.register('h-map', {
       order = [];
       blocks.forEach((b) => {
         const sec = b.sector;
-        const group = el('div', { role: 'group', 'aria-label': `${sec.name}，平均${sec.avg_pct > 0 ? '上漲' : sec.avg_pct < 0 ? '下跌' : ''} ${D.spct(sec.avg_pct)}，上漲 ${sec.up} 檔、下跌 ${sec.down} 檔、平盤 ${sec.flat} 檔` });
+        const group = el('div', { role: 'group', 'aria-label': `${sec.name}，${D.avgWords(sec.avg_pct)}，上漲 ${sec.up} 檔、下跌 ${sec.down} 檔、平盤 ${sec.flat} 檔` });
         const pressed = !!HM.state.filter && HM.state.filter.code === sec.code;
         const head = el('button', { class: 'hm-sec-head', type: 'button', 'data-code': sec.code, 'aria-pressed': String(pressed),
           title: pressed ? '再點一次或按 Esc 回全部追蹤板塊' : `只看${sec.name}`,

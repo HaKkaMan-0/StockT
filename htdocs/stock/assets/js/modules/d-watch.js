@@ -24,6 +24,7 @@ Modules.register('d-watch', {
       }));
       body.replaceChildren(el('table', { class: 'dt' }, el('thead', {}, el('tr', {}, el('th', {}, '股票'), el('th', {}, '成交價'), el('th', {}, '漲跌%'))), tb));
       stale.hidden = !Object.values(quotes).some((q) => q?.stale) || Store.get('feedDown');
+      stale.textContent = D.staleText(Object.values(quotes).filter((q) => q?.stale).map((q) => q.updated));
     }
     async function load() {
       try {

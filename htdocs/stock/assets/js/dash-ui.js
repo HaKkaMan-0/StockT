@@ -32,6 +32,40 @@
     /** 億元：352.6 億 */
     yi: (v) => (v === null || v === undefined ? '—' : `${(v / 1e8).toLocaleString('zh-TW', { maximumFractionDigits: 1 })} 億`),
     minus,
+    /** 實際字寬（canvas measureText，art 4.3）；字型跟頁面 */
+    textWidth: (() => {
+      let ctx = null, fam = null;
+      return (str, px, weight = 400) => {
+        if (!ctx) { ctx = document.createElement('canvas').getContext('2d'); fam = getComputedStyle(document.body).fontFamily; }
+        ctx.font = `${weight} ${px}px ${fam}`;
+        return ctx.measureText(String(str)).width;
+      };
+    })(),
+    /** 標題列延遲標籤「延遲 · 13:24 更新」（art 0.1）；times＝更新時間字串（YYYY-MM-DD HH:MM:SS 或 HH:MM:SS），取最舊的 */
+    staleText(times) {
+      const t = times.filter(Boolean).map((x) => (x.length > 8 ? x.slice(11, 16) : x.slice(0, 5))).sort()[0];
+      return t ? `延遲 · ${t} 更新` : '延遲';
+    },
+    /** 方塊第二行（art 3.1）：寬 ≥ 72 帶 ▲▼，窄的只帶＋−；漲停跌停窄的只寫「漲停」 */
+    tilePctFor(t, w) {
+      if (t.state === 'nodata' || t.no_data) return '—';
+      if (t.level === 'ul' || t.level === 'dl') return w >= 72 ? D.tilePct(t, false) : D.tilePct(t, true);
+      if (t.level === 'flat') return '0.00%';
+      return w >= 72 ? D.tilePct(t, false) : D.spct(t.change_pct);
+    },
+    /**
+     * 帳戶類模組（d-summary、d-positions、d-alloc）的載入失敗（art 0.1）：沒有舊資料 → 「⚠ 讀取失敗」＋重試；
+     * 有舊資料 → 保留資料，標題列右側 ⚠（title 寫原因）。回傳取消訂閱。
+     */
+    accountErrors(body, mark, hasData) {
+      return Store.on('accountError', (msg) => {
+        mark.hidden = !(msg && hasData());
+        mark.title = msg || '';
+        if (msg && !hasData()) body.replaceChildren(D.error(() => Trading.refresh()));
+      });
+    },
+    /** 讀屏：「平均上漲 1.23%」「平均下跌 7.46%」「平均平盤」（不重複正負號，art 5） */
+    avgWords: (v) => (v === null || v === undefined ? '平均沒有資料' : v > 0 ? `平均上漲 ${Math.abs(v).toFixed(2)}%` : v < 0 ? `平均下跌 ${Math.abs(v).toFixed(2)}%` : '平均平盤'),
     NO_DATA: { not_yet: '今天還沒輪到', no_quote: '無今日資料', ex_rights: '除權息日', no_trade: '今日未成交', bad_ref: '無今日資料', no_session: '今日未開盤' },
 
     skeleton(n = 3) {

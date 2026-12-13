@@ -881,10 +881,12 @@ function twse_parse_industries(array $rows): array
 function store_industries(array $map): int
 {
     return tx(function (PDO $pdo) use ($map) {
-        $up = $pdo->prepare('UPDATE symbols SET industry_code = ? WHERE symbol = ?');
+        // 只在真的改變時更新，並寫 updated_at（sectors.php 的 eod_count 快取看 MAX(updated_at) 決定要不要重算）
+        $up = $pdo->prepare('UPDATE symbols SET industry_code = ?, updated_at = ? WHERE symbol = ? AND industry_code <> ?');
         $n = 0;
+        $now = now_local();
         foreach ($map as $sym => $code) {
-            $up->execute([$code, $sym]);
+            $up->execute([$code, $now, (string)$sym, $code]);
             $n += $up->rowCount();
         }
         return $n;

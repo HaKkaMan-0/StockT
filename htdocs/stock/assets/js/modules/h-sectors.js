@@ -8,7 +8,7 @@ Modules.register('h-sectors', {
       const bar = el('span', { class: 'hs-bar', 'aria-hidden': 'true' },
         el('i', { class: 'u', style: `flex:${s.up}` }), el('i', { class: 'f', style: `flex:${s.flat}` }), el('i', { class: 'd', style: `flex:${s.down}` }));
       return el('li', {}, el('button', { class: 'hs-row', type: 'button', 'aria-current': current ? 'true' : null,
-        'aria-label': `${s.name}，平均 ${D.spct(s.avg_pct)}，上漲 ${s.up} 檔、平盤 ${s.flat} 檔、下跌 ${s.down} 檔`,
+        'aria-label': `${s.name}，${D.avgWords(s.avg_pct)}，上漲 ${s.up} 檔、平盤 ${s.flat} 檔、下跌 ${s.down} 檔`,
         onclick: () => {
           if (current) { HM.clearFilter(); HM.announce?.('已清除板塊篩選，顯示全部追蹤板塊'); }
           else { HM.setFilter({ code: s.code, name: s.name, tracked: !extraBadge }); HM.announce?.(`已篩選：${s.name}，熱力圖只顯示這個板塊`); }
@@ -21,7 +21,7 @@ Modules.register('h-sectors', {
     function render() {
       const s = HM.state;
       const d = s.data;
-      if (!d) { body.replaceChildren(D.skeleton(6)); return; }
+      if (!d) { body.replaceChildren(s.error ? D.error(() => HM.refresh()) : D.skeleton(6)); return; }
       body.classList.toggle('hs-narrow', body.clientWidth < 300);
       const f = s.filter;
       const list = d.tracked_summary || (f ? [] : d.sectors);

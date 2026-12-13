@@ -53,7 +53,7 @@ t('篩選一個板塊：佔滿整個內容區', () => {
   const L = T.layout([sector('24', 1, [5, 3, 2])], box);
   assert.deepStrictEqual(L[0].rect, { x: 0, y: 0, w: 922, h: 663 });
 });
-t('Josh 版面 9×17（922×579 內容）7 板塊 × 7 檔：最小方塊 ≥ 28×20', () => {
+t('Josh 版面 9×17（內容 922×663，tech 2.4.4a）7 板塊 × 7 檔：最小方塊 ≥ 28×20', () => {
   const tv = [[952, 182, 120, 90, 60, 50, 42], [300, 150, 80, 60, 40, 30, 20], [120, 90, 60, 40, 30, 20, 10], [200, 120, 90, 60, 40, 30, 20], [150, 90, 60, 40, 30, 20, 10], [60, 30, 20, 15, 10, 8, 6], [20, 15, 10, 8, 6, 5, 4]];
   const sizes = tv.map((s) => s.map((v) => Math.sqrt(v * 1e8)));
   const sums = sizes.map((s) => s.reduce((a, b) => a + b));
@@ -66,7 +66,7 @@ t('Josh 版面 9×17（922×579 內容）7 板塊 × 7 檔：最小方塊 ≥ 28
     const rs = share.reduce((a, x, i) => a + (low[i] ? 0 : x), 0);
     share = share.map((x, i) => (low[i] ? floor : (x / rs) * rest));
   }
-  const L = T.layout(sizes.map((s, i) => sector(String(20 + i), share[i], s)), { x: 0, y: 0, w: 912, h: 569 });
+  const L = T.layout(sizes.map((s, i) => sector(String(20 + i), share[i], s)), { x: 0, y: 0, w: 922, h: 663 });
   const small = L.flatMap((b) => b.tiles).filter(({ rect }) => rect.w < 28 || rect.h < 20);
   assert(small.length <= 3, `${small.length} 塊太小`);
 });

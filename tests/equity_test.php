@@ -73,16 +73,22 @@ dash_quote($uid, '1501', 196.5, 199.0);
 
 echo "資產快照（tech 1.2）\n";
 $GLOBALS['MARKET_NOW'] = $at('2026-12-14 14:00:00');
-daily_equity_snapshots(true);
+daily_equity_snapshots(true, $uid);
 check('14:35 前不寫', (int)$pdo->query('SELECT COUNT(*) FROM equity_snapshots')->fetchColumn(), 0);
-$GLOBALS['MARKET_NOW'] = $at('2026-12-14 14:40:00');
+$GLOBALS['MARKET_NOW'] = $at('2026-12-14 15:40:00');
 daily_equity_snapshots(false);
-check('worker：還沒匯入今天的 STOCK_DAY_ALL、15:30 前不寫', (int)$pdo->query('SELECT COUNT(*) FROM equity_snapshots')->fetchColumn(), 0);
-daily_equity_snapshots(true);
+check('worker：還沒匯入今天的 STOCK_DAY_ALL、16:00 前不寫', (int)$pdo->query('SELECT COUNT(*) FROM equity_snapshots')->fetchColumn(), 0);
+$GLOBALS['MARKET_NOW'] = $at('2026-12-14 14:40:00');
+daily_equity_snapshots(true, $uid);
 $snap = $pdo->query("SELECT * FROM equity_snapshots WHERE user_id = $uid")->fetch();
 check('網頁順便跑：14:35 後寫入；報價 10:30（不是 13:31 後）→ partial 2', [$snap['date'], (int)$snap['positions'], (int)$snap['partial']], ['2026-12-14', 2, 2]);
+check('網頁順便跑只寫發出請求的人', (int)$pdo->query('SELECT COUNT(*) FROM equity_snapshots')->fetchColumn(), 1);
 check('equity = cash + market_value', (int)$snap['equity'], (int)$snap['cash'] + (int)$snap['market_value']);
-check('一天一次', state_get('equity_snap')['value'], '2026-12-14');
+daily_equity_snapshots(true, $b);
+check('另一個人之後來也會寫自己的', (int)$pdo->query("SELECT COUNT(*) FROM equity_snapshots WHERE user_id = $b")->fetchColumn(), 1);
+$GLOBALS['MARKET_NOW'] = $at('2026-12-14 16:05:00');
+daily_equity_snapshots(false);
+check('worker：16:00 後沒有證交所資料也寫全部人、一天一次', [(int)$pdo->query('SELECT COUNT(*) FROM equity_snapshots')->fetchColumn() >= 4, state_get('equity_snap')['value']], [true, '2026-12-14']);
 $pdo->exec("INSERT INTO daily_value (date, symbol, trade_value, close, change) VALUES ('2026-12-14', '2401', 1, 1090, 20), ('2026-12-14', '1501', 1, 197, -2)");
 write_equity_snapshot($uid, '2026-12-14');
 $snap = $pdo->query("SELECT * FROM equity_snapshots WHERE user_id = $uid")->fetch();
@@ -91,6 +97,33 @@ $GLOBALS['MARKET_NOW'] = $at('2026-12-13 15:00:00');
 $pdo->exec("DELETE FROM app_state WHERE key = 'equity_snap'");
 daily_equity_snapshots(true);
 check('休市日不寫', (int)$pdo->query("SELECT COUNT(*) FROM equity_snapshots WHERE date = '2026-12-13'")->fetchColumn(), 0);
+
+echo "臨時休市：判定休市時刪掉當天快照\n";
+$GLOBALS['MARKET_NOW'] = $at('2026-12-14 16:10:00');
+mark_closed_today('no_twse_data');
+check('當天快照刪掉', (int)$pdo->query("SELECT COUNT(*) FROM equity_snapshots WHERE date = '2026-12-14'")->fetchColumn(), 0);
+$pdo->exec("DELETE FROM app_state WHERE key = 'closed_today'");
+market_holidays_reload();
+write_equity_snapshot($uid, '2026-12-14'); // 後面 equity.php 的測試要用
+
+echo "今日損益：今天重設、除權息參考價\n";
+$GLOBALS['MARKET_NOW'] = $at('2026-12-14 10:30:00');
+$r = dash_user('resetter', []);
+hold($r, '1503', 1000, 100.0);
+dash_quote($r, '1503', 101.0, 100.0);
+reset_account($r);
+$x = account_summary($r)['account'];
+check('今天重設：fills 刪掉、現金回初始 → 今日 0', [$x['today_basis'], $x['today_pnl'], $x['open_equity']], ['ok', 0, 1000000]);
+$xr = dash_user('exright', []);
+hold($xr, '1504', 1000, 100.0);
+dash_quote($xr, '1504', 96.0, 95.0); // 除權息：參考價 95（不是前一天收盤 100）
+$x = account_summary($xr)['account'];
+check('除權息日用富果參考價（prev_close 95）：(96−95)×1000 = +1,000', [$x['today_basis'], $x['today_pnl']], ['ok', 1000]);
+
+echo "區間起點：月份溢位\n";
+check('3/31 往前 1 個月 → 2/28', months_back(new DateTimeImmutable('2027-03-31 00:00', tz()), 1), '2027-02-28');
+check('5/31 往前 3 個月 → 2/28', months_back(new DateTimeImmutable('2027-05-31 00:00', tz()), 3), '2027-02-28');
+check('12/14 往前 1 個月 → 11/14', months_back(new DateTimeImmutable('2026-12-14 00:00', tz()), 1), '2026-11-14');
 
 echo "equity.php（區間、start、now）\n";
 $GLOBALS['MARKET_NOW'] = $at('2026-12-15 10:00:00');

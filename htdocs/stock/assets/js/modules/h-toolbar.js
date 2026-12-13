@@ -12,8 +12,8 @@ Modules.register('h-toolbar', {
 
     function render() {
       const s = HM.state;
-      const d = s.data;
-      if (!d) { box.replaceChildren(D.skeleton(1)); return; }
+      // 第一次載入失敗也照常畫控制（art 0.1、2-2）
+      const d = s.data || { mode: s.mode || 'live', mode_reason: null, session: null, sectors: [], tracked_summary: null, dates: [], top: null };
       if (!s.filter && !s.all) tracked = d.sectors.map((x) => ({ code: x.code, name: x.name }));
       else if (d.tracked_summary) tracked = d.tracked_summary.map((x) => ({ code: x.code, name: x.name }));
       const untracked = d.mode_reason === 'untracked';
@@ -32,8 +32,8 @@ Modules.register('h-toolbar', {
       if (eodControls) {
         chips.appendChild(chipBtn('all', '全部上市產業', s.all, () => {
           if (s.all) { HM.clearFilter(); return; }
-          s.filter = null;
-          s.all = true;
+          // 「全部上市產業」＝清除篩選（發 filter 事件、宣讀）再看全部產業
+          if (s.filter) { HM.clearFilter(); HM.announce?.('已清除板塊篩選，顯示全部追蹤板塊'); }
           HM.set('all', true);
         }));
       }

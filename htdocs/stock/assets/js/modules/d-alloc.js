@@ -7,10 +7,12 @@ Modules.register('d-alloc', {
     const modes = [['stock', '個股'], ['sector', '板塊']];
     const chips = el('span', { class: 'hd-chips', role: 'group', 'aria-label': '配置依據' });
     modes.forEach(([k, t]) => chips.appendChild(el('button', { type: 'button', 'aria-pressed': String(k === by), onclick: () => { by = k; [...chips.children].forEach((b, i) => b.setAttribute('aria-pressed', String(modes[i][0] === k))); render(); } }, t)));
-    D.headRight(ctx).append(chips);
+    const errMark = el('span', { class: 'danger', hidden: true }, '⚠');
+    D.headRight(ctx).append(errMark, chips);
     body.append(D.skeleton(3));
     let acct = null;
     let pos = null;
+    const offErr = D.accountErrors(body, errMark, () => acct !== null);
     const COLORS = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)'];
 
     function render() {
@@ -52,6 +54,6 @@ Modules.register('d-alloc', {
     const off1 = Store.on('account', (a) => { acct = a; render(); });
     const off2 = Store.on('positions', (p) => { pos = p; render(); });
     const release = Trading.use('account', { quotes: true });
-    return { destroy() { off1(); off2(); release(); }, resize: render };
+    return { destroy() { off1(); off2(); offErr(); release(); }, resize: render };
   },
 });

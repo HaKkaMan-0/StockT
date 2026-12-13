@@ -1,6 +1,6 @@
 /* h-detail 選取個股資訊（art 2-5、tech 2.7）：用 heatmap 回應裡的方塊資料（不另外打 quote.php）；☆／★ 用 watchlist.php。 */
 Modules.register('h-detail', {
-  title: '個股資訊',
+  title: '選取個股資訊',
   mount(body, ctx) {
     const { el } = U;
     const right = D.headRight(ctx);
@@ -45,13 +45,14 @@ Modules.register('h-detail', {
       const rows = [];
       const prevTitle = t.prev_close_source === 'twse_close' ? '前一交易日收盤，可能未含除權息調整' : null;
       if (isEod) {
-        rows.push(dd('收盤', U.price(t.price, t.symbol)), dd('漲跌', t.change === null ? '—' : D.minus(String(t.change))), dd('昨收', U.price(t.prev_close, t.symbol)),
+        const chg = t.change === null ? '—' : `${t.change > 0 ? '▲ ' : t.change < 0 ? '▼ ' : ''}${U.price(Math.abs(t.change), t.symbol)}`;
+        rows.push(dd('收盤', U.price(t.price, t.symbol)), el('div', {}, el('dt', {}, '漲跌'), el('dd', { class: D.tone(t.change) }, chg)), dd('昨收', U.price(t.prev_close, t.symbol)),
           dd(`成交值（${D.mmdd(t.trade_value_date)}）`, D.yi(t.trade_value)), dd('漲停價', U.price(t.limit_up, t.symbol)), dd('跌停價', U.price(t.limit_down, t.symbol)));
       } else {
         rows.push(dd('昨收', U.price(t.prev_close, t.symbol), prevTitle), dd('開盤', U.price(t.open, t.symbol)), dd('最高', U.price(t.high, t.symbol)), dd('最低', U.price(t.low, t.symbol)),
           dd('成交量（張）', t.volume === null ? '—' : t.volume.toLocaleString('zh-TW')), dd(`成交值（${D.mmdd(t.trade_value_date)}）`, D.yi(t.trade_value)),
           dd('漲停價', U.price(t.limit_up, t.symbol)), dd('跌停價', U.price(t.limit_down, t.symbol)),
-          dd('更新時間', t.updated_at ? `${t.updated_at.slice(11, 19)}（${t.age} 秒前）` : '—'));
+          el('div', { class: 'full' }, el('dt', {}, '更新時間'), el('dd', {}, t.updated_at ? `${t.updated_at.slice(11, 19)} · ${t.age} 秒前` : '—')));
       }
       const dl = el('dl', { class: 'dlx' }, ...rows);
       const inWatch = watch?.has(t.symbol);

@@ -48,6 +48,13 @@ db()->exec("UPDATE symbols SET updated_at = '2026-12-14 09:00:00' WHERE symbol =
 [$r] = dash_call(fn() => sector_search($uid, '24'));
 check('symbols 更新過 → 重算', $r['items'][0]['eod_count'], 12);
 
+echo "補產業別後 eod_count 快取重算\n";
+[$r] = dash_call(fn() => sector_search($uid, '農業'));
+check('33 一開始 0 檔', $r['items'][0]['eod_count'], 0);
+check('store_industries 只改有變的', store_industries(['0501' => '33', '0502' => '33', '2401' => '24']), 2);
+[$r] = dash_call(fn() => sector_search($uid, '農業'));
+check('改了產業別 → 快取失效、33 變 2 檔', $r['items'][0]['eod_count'], 2);
+
 echo "代號搜尋 symbols.php\n";
 db()->exec("INSERT INTO symbols (symbol, name, market, industry_code, type, updated_at) VALUES ('2330', '台積電', 'TSE', '24', 'EQUITY', 'x'), ('9910', '豐泰_%', 'TSE', '20', 'EQUITY', 'x')");
 [$s] = dash_call(fn() => symbol_search('台積'));
@@ -58,6 +65,11 @@ check('代號開頭最多 6 筆', [count($s['items']), $s['items'][0]['match']],
 check('代號完全相同排第一', [$s['items'][0]['symbol'], $s['items'][0]['match']], ['2401', 'code_exact']);
 [$s] = dash_call(fn() => symbol_search('_%'));
 check('LIKE 跳脫 % 與 _：只找到名稱真的含「_%」的', array_column($s['items'], 'symbol'), ['9910']);
+$ins = db()->prepare("INSERT INTO symbols (symbol, name, market, industry_code, type, updated_at) VALUES (?, ?, 'TSE', '00', 'EQUITY', 'x')");
+for ($i = 0; $i < 400; $i++) $ins->execute([sprintf('1%03d3', $i), "測{$i}"]); // 400 檔代號含「3」，但不是 3 開頭
+$ins->execute(['3008', '大立光']);
+[$s] = dash_call(fn() => symbol_search('3'));
+check('符合超過 300 筆時代號開頭仍排在前面（3008）', [$s['items'][0]['symbol'], $s['items'][0]['match']], ['3008', 'code_prefix']);
 [, $e] = dash_call(fn() => symbol_search(''));
 check('空字串 400', $e, '請輸入 1～20 個字');
 

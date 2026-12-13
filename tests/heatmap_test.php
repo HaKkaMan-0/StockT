@@ -77,6 +77,8 @@ check('per_sector 7（照追蹤板塊）、top 30、trade_date 前一交易日',
 check('前 30 檔＋其他 10 檔＝40', [count($u['sectors'][0]['tiles']), $u['sectors'][0]['others']['count'], $u['sectors'][0]['count']], [30, 10, 40]);
 check('filter tracked false', [$u['filter']['tracked'], $u['filter']['live']], [false, false]);
 check('tracked_summary 7 個', count($u['tracked_summary']), 7);
+[$ue] = dash_call(fn() => heatmap_payload($uid, ['sectors' => '22', 'size' => 'equal']));
+check('未追蹤＋等面積：notes 是 size_equal（不是 size_prev_value）', [in_array('size_equal', $ue['notes'], true), in_array('size_prev_value', $ue['notes'], true), $ue['size_rule']], [true, false, 'equal']);
 [$u5] = dash_call(fn() => heatmap_payload($five, ['sectors' => '22']));
 check('追蹤 5 個：untracked_live、per_sector 10', [$u5['notes'][0], $u5['per_sector']], ['untracked_live', 10]);
 
@@ -130,6 +132,8 @@ $GLOBALS['MARKET_NOW'] = strtotime('2026-12-13 10:00:00 Asia/Taipei'); // 週日
 check('週日：eod、session holiday、weekend', [$w['mode'], $w['session'], $w['status']['holiday_reason'], $w['status']['next_trading_day']], ['eod', 'holiday', 'weekend', '2026-12-14']);
 [$wl] = dash_call(fn() => heatmap_payload($uid, ['mode' => 'live']));
 check('休市硬要 live：方塊 no_session', $wl['sectors'][0]['tiles'][0]['no_data_reason'], 'no_session');
+[$wu] = dash_call(fn() => heatmap_payload($uid, ['mode' => 'live', 'sectors' => '22']));
+check('休市硬要 live＋未追蹤：照一般盤後（不是 untracked）', [$wu['mode'], $wu['mode_reason'], $wu['notes'][0]], ['eod', null, 'eod_twse']);
 $GLOBALS['MARKET_NOW'] = strtotime('2026-12-14 08:45:00 Asia/Taipei');
 [$pre] = dash_call(fn() => heatmap_payload($uid, ['summary' => '1']));
 check('盤前 summary：eod、代表股收盤上色、round null', [$pre['mode'], $pre['universe'], count($pre['sectors'][0]['t']), $pre['round_seconds']], ['eod', 'reps', 7, null]);

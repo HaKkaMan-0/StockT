@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 $GLOBALS['TEST_DIR'] = sys_get_temp_dir() . '/stockt_test_' . getmypid() . '_' . bin2hex(random_bytes(3));
 mkdir($GLOBALS['TEST_DIR']);
-file_put_contents($GLOBALS['TEST_DIR'] . '/config.php', "<?php return ['db_path' => __DIR__ . '/app.sqlite', 'app_key' => '" . base64_encode(random_bytes(32)) . "', 'allow_mock' => true, 'force_market_open' => false, 'initial_cash' => 1000000, 'holidays' => ['2027-01-01'], 'twse_holidays_url' => ''];");
+file_put_contents($GLOBALS['TEST_DIR'] . '/config.php', "<?php return ['db_path' => __DIR__ . '/app.sqlite', 'app_key' => '" . base64_encode(random_bytes(32)) . "', 'fugle_base' => 'http://127.0.0.1:9', 'allow_mock' => true, 'force_market_open' => false, 'initial_cash' => 1000000, 'holidays' => ['2027-01-01'], 'twse_holidays_url' => ''];");
 putenv('STOCK_DATA_DIR=' . $GLOBALS['TEST_DIR']);
 
 require_once __DIR__ . '/../htdocs/stock/api/_bootstrap.php';

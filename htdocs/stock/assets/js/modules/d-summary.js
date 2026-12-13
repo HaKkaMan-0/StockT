@@ -5,9 +5,12 @@ Modules.register('d-summary', {
     const { el } = U;
     const right = D.headRight(ctx);
     const stale = el('span', { class: 'ds stale', hidden: true });
-    right.append(stale, el('a', { href: 'index.php' }, '看盤 ›'));
+    const errMark = el('span', { class: 'danger', hidden: true }, '⚠');
+    right.append(errMark, stale, el('a', { href: 'index.php' }, '看盤 ›'));
     body.append(D.skeleton(3));
     let acct = null;
+    let pos = [];
+    const offErr = D.accountErrors(body, errMark, () => !!acct);
     const ro = new ResizeObserver(() => render());
     ro.observe(body);
 
@@ -45,7 +48,7 @@ Modules.register('d-summary', {
       const lb = (t, extra) => el('div', { class: 'lb' }, t, extra || null);
       const details = [
         ['現金', D.money(a.cash), ''],
-        ['圈存中', D.money(a.reserved) + (a.reserved > 0 ? '（掛單中）' : ''), ''],
+        ['圈存中', a.reserved > 0 ? [D.money(a.reserved), el('span', { class: 'tx3' }, '（掛單中）')] : D.money(a.reserved), ''],
         ['未實現損益', D.smoney(a.unrealized), D.tone(a.unrealized)],
         ['累計已實現', D.smoney(a.realized), D.tone(a.realized)],
         ['預估賣出成本', D.money(a.exit_cost_est), ''],
@@ -63,7 +66,7 @@ Modules.register('d-summary', {
           el('dl', { class: 'dl5' }, ...details.map(([k, v, c]) => el('div', {}, el('dt', {}, k), el('dd', { class: c }, v)))),
           el('div', { class: 'foot' }, ...(foot.length ? [el('span', { class: 'star' }, '* '), foot.join('；'), ' · '] : []), origin));
       } else {
-        const rows = [['可用資金', D.money(a.available), ''], ['持股市值', D.money(a.market_value) + (star ? '*' : ''), ''], ...details];
+        const rows = [['可用資金', D.money(a.available), ''], ['持股市值', [D.money(a.market_value), star ? el('span', { class: 'warn' }, '*') : null], ''], ...details];
         body.replaceChildren(
           el('div', { style: 'display:flex;align-items:baseline;justify-content:space-between;gap:8px' },
             el('div', {}, el('div', { class: 'lb tx2', style: 'font-size:12px' }, '總資產'), el('div', { class: 'v', style: 'font-size:24px;font-weight:700' }, D.money(a.equity))),
@@ -74,10 +77,11 @@ Modules.register('d-summary', {
           el('div', { class: 'foot' }, foot.length ? [el('span', { class: 'star' }, '* '), foot.join('；')] : ''));
       }
       stale.hidden = !(a.stale_count > 0) || Store.get('feedDown');
-      stale.textContent = '延遲';
+      stale.textContent = D.staleText(pos.filter((p) => p.stale && p.price !== null).map((p) => p.updated_at));
     }
     const off = Store.on('account', (a) => { acct = a; render(); });
+    const offP = Store.on('positions', (p) => { pos = p || []; render(); });
     const release = Trading.use('account', { quotes: true });
-    return { destroy() { off(); release(); ro.disconnect(); }, resize: render };
+    return { destroy() { off(); offP(); offErr(); release(); ro.disconnect(); }, resize: render };
   },
 });

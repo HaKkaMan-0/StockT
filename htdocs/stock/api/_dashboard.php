@@ -280,7 +280,8 @@ function heatmap_live(int $uid, ?array $codes, string $sizeRule, bool $withSizes
             $change = $noData ? null : round($price - $prevClose, 2);
             $pct = $noData ? null : round(($price - $prevClose) / $prevClose * 100, 2);
             $limit = $noData ? 'none' : limit_state($price, $lu, $ld);
-            $stale = !$noData && $age !== null && $age > $staleAfter;
+            // 收盤後（13:30 起）代表股不再輪詢：不疊延遲（和「收盤」說明句不打架）
+            $stale = !$noData && $session === 'open' && $age !== null && $age > $staleAfter;
             $tiles[] = [
                 'symbol' => $sym, 'name' => $nameOf[$sym] ?? $sym,
                 'price' => $noData ? null : $price, 'change' => $change, 'change_pct' => $pct,
@@ -452,7 +453,7 @@ function sector_names(): array
 /**
  * 熱力圖回應（tech 2.6、2.9.3）。$q = $_GET。錯誤丟 UserError（訊息是畫面文字）；日期不存在丟 HttpError 404。
  */
-function heatmap_payload(int $uid, array $q): array
+function heatmap_payload(int $uid, array $q, bool $inner = false): array
 {
     foreach (['mode', 'sectors', 'scope', 'size', 'top', 'date', 'summary'] as $k) {
         if (isset($q[$k]) && !is_string($q[$k])) {
@@ -528,7 +529,10 @@ function heatmap_payload(int $uid, array $q): array
     $filter = null;
     if ($codes !== null) {
         $untracked = array_values(array_diff($codes, $trackedCodes));
-        if ($untracked && $liveNow) {
+        if ($untracked && $liveNow && !$autoLive) {
+            // 盤前／休市硬要 mode=live：不是「盤中」，照一般盤後畫（tech 2.6.1）
+            $effective = 'eod';
+        } elseif ($untracked && $liveNow) {
             if (count($codes) > 1) {
                 throw new UserError('盤中只能看追蹤中的板塊');
             }
@@ -586,7 +590,7 @@ function heatmap_payload(int $uid, array $q): array
             // h-status 照盤中畫：notes、per_sector、coverage、round 描述 worker 輪的追蹤板塊（PM r4-1）
             $live = heatmap_live($uid, null, $sizeRule, false);
             $notes = [$session === 'closed' ? 'untracked_closed' : ($sectorCount >= SECTOR_MAX ? 'untracked_live_full' : 'untracked_live'),
-                      'reps_only', 'free_plan', 'no_otc', 'size_prev_value'];
+                      'reps_only', 'free_plan', 'no_otc', $sizeRule === 'equal' ? 'size_equal' : 'size_prev_value'];
             if ($live['closed']) {
                 $notes[] = $live['close_basis'] === 'fugle_close' ? 'close_fugle' : 'close_last_poll';
             }
@@ -637,12 +641,12 @@ function heatmap_payload(int $uid, array $q): array
         if ($modeReason === 'untracked') {
             $q2['mode'] = 'live';
         }
-        $full = heatmap_payload($uid, $q2 + ['_inner' => '1']);
+        $full = heatmap_payload($uid, $q2, true);
         $res['tracked_summary'] = array_map(fn($s) => array_intersect_key($s, array_flip(['code', 'name', 'avg_pct', 'up', 'down', 'flat', 'nodata', 'stale', 'count', 'trade_value_sum', 'trade_value_date'])), $full['sectors']);
     } else {
         $res['tracked_summary'] = null;
     }
-    if (!isset($q['_inner'])) {
+    if (!$inner) {
         $res['dates'] = db()->query('SELECT DISTINCT date FROM daily_value ORDER BY date DESC LIMIT 60')->fetchAll(PDO::FETCH_COLUMN);
         $res['rate'] = ['used' => rate_used($uid), 'limit' => (int)config('fugle_rate_limit'), 'plan_limit' => RATE_PLAN_LIMIT];
         $res['status'] = market_status_full($uid);
@@ -750,27 +754,36 @@ function symbol_search($rawQ): array
     if ($q === '' || mb_strlen($q) > 20) {
         throw new UserError('請輸入 1～20 個字');
     }
-    $like = '%' . strtr($q, ['\\' => '\\\\', '%' => '\%', '_' => '\_']) . '%';
-    $st = db()->prepare("SELECT symbol, name, market, type FROM symbols WHERE symbol LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' LIMIT 300");
-    $st->execute([$like, $like]);
+    // 等級在 SQL 裡算好再排序取前 6 筆（不能先 LIMIT 再排：符合的列很多時「代號開頭」會被截掉）
+    $esc = strtr($q, ['\\' => '\\\\', '%' => '\%', '_' => '\_']);
+    $up = strtoupper($q);
+    $upEsc = strtr($up, ['\\' => '\\\\', '%' => '\%', '_' => '\_']);
+    $st = db()->prepare("SELECT symbol, name, market, type,
+                           CASE WHEN symbol = ? THEN 0
+                                WHEN symbol LIKE ? ESCAPE '\\' THEN 1
+                                WHEN name LIKE ? ESCAPE '\\' THEN 2
+                                ELSE 3 END AS rk
+                         FROM symbols
+                         WHERE symbol LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\'
+                         ORDER BY rk, symbol LIMIT " . SYMBOL_SEARCH_LIMIT);
+    $st->execute([$up, $upEsc . '%', $esc . '%', '%' . $upEsc . '%', '%' . $esc . '%']);
+    $names = ['code_exact', 'code_prefix', 'name_prefix', 'name_contains'];
     $items = [];
-    $upper = strtoupper($q);
     foreach ($st->fetchAll() as $r) {
-        $sym = (string)$r['symbol'];
-        $name = (string)$r['name'];
-        if ($sym === $upper) $m = 'code_exact';
-        elseif (str_starts_with($sym, $upper)) $m = 'code_prefix';
-        elseif (mb_strpos($name, $q) === 0) $m = 'name_prefix';
-        elseif (mb_strpos($name, $q) !== false) $m = 'name_contains';
-        else continue;
-        $items[] = ['symbol' => $sym, 'name' => $name, 'market' => $r['market'], 'type' => $r['type'], 'match' => $m];
+        $items[] = ['symbol' => (string)$r['symbol'], 'name' => (string)$r['name'], 'market' => $r['market'], 'type' => $r['type'], 'match' => $names[(int)$r['rk']]];
     }
-    $rank = ['code_exact' => 0, 'code_prefix' => 1, 'name_prefix' => 2, 'name_contains' => 3];
-    usort($items, fn($a, $b) => [$rank[$a['match']], $a['symbol']] <=> [$rank[$b['match']], $b['symbol']]);
     return ['q' => $q, 'items' => array_slice($items, 0, SYMBOL_SEARCH_LIMIT)];
 }
 
 // ================================================================ equity.php（d-equity，tech 1.2）
+
+/** n 個月前的同一天；那個月沒有這一天（例 3/31 → 2/31）就取那個月最後一天 */
+function months_back(DateTimeImmutable $d, int $n): string
+{
+    $first = $d->modify('first day of this month')->modify("-$n months");
+    $day = min((int)$d->format('j'), (int)$first->format('t'));
+    return $first->setDate((int)$first->format('Y'), (int)$first->format('n'), $day)->format('Y-m-d');
+}
 
 function equity_payload(int $uid, string $range): array
 {
@@ -786,8 +799,8 @@ function equity_payload(int $uid, string $range): array
     $today = local_dt()->setTime(0, 0);
     $from = match ($range) {
         '1w' => $today->modify('-7 days')->format('Y-m-d'),
-        '1m' => $today->modify('-1 month')->format('Y-m-d'),
-        '3m' => $today->modify('-3 months')->format('Y-m-d'),
+        '1m' => months_back($today, 1),
+        '3m' => months_back($today, 3),
         'all' => $origin['date'],
     };
     if ($origin['date'] >= $from) {

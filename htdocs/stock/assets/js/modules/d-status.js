@@ -14,7 +14,7 @@ Modules.register('d-status', {
       let line1;
       if (s.session === 'holiday') {
         const t = `休市${s.holiday_name ? `（${s.holiday_name}）` : ''}，下個交易日 ${D.mmdd(s.next_trading_day)}`;
-        line1 = el('div', { class: 'ln', title: t }, el('span', { class: 'st neu' }, '休市'), ' ', t);
+        line1 = el('div', { class: 'ln', title: t }, el('span', { class: 'st neu' }, '休市'), ' ', t.replace(/^休市/, ''));
       } else {
         const t = `最新報價 ${D.quoteTime(s.last_quote_at)}`;
         line1 = el('div', { class: 'ln', title: `${SESSION[s.session]} ${t}` }, el('span', { class: 'st ' + (s.session === 'open' ? 'pt' : 'neu') }, SESSION[s.session]), ' ', el('span', { class: 'tx2 num' }, t));

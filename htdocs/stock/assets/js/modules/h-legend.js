@@ -16,7 +16,7 @@ Modules.register('h-legend', {
       const cell = (cls, text, title, extra) => el('span', { class: `hm-tile hm-${cls}${extra || ''}`, role: 'listitem', title, 'aria-label': title }, text);
       const items = CELLS.map(([lv, t, full]) => cell(lv, t, `${full}：${counts[lv] || 0} 檔`));
       items.push(el('span', { class: 'gap' }), cell('na', '沒資料', `沒資料：${counts.na || 0} 檔`));
-      const st = cell('u2', '延遲', `延遲：${stale} 檔`, ' hm-stale');
+      const st = cell('u2', '延遲', `延遲：${stale} 檔`, ' hm-stale hlg-stale');
       st.appendChild(D.clock());
       items.push(st);
       const sizeCode = (d?.notes || []).find((n) => n.startsWith('size_'));
