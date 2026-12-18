@@ -11,7 +11,7 @@ if (current_user_id() === null) {
 $csrf = csrf_token();
 $username = $_SESSION['username'] ?? '';
 $isAdmin = page_is_admin(current_user_id());
-$v = '20261212c'; // 靜態檔版本，改版時更新避免瀏覽器快取舊檔
+$v = PAGE_V; // 靜態檔版本（_page.php），改版時更新避免瀏覽器快取舊檔
 ?>
 <!DOCTYPE html>
 <html lang="zh-Hant">
