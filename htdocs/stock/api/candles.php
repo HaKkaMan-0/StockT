@@ -25,4 +25,15 @@ if (isset($_GET['before'])) {
 }
 
 request_data($uid, 'candles', $symbol, $tf);
-json_ok(['symbol' => $symbol, 'tf' => $tf, 'candles' => read_candles($uid, $symbol, $tf), 'more' => true, 'status' => market_status($uid)]);
+$candles = read_candles($uid, $symbol, $tf);
+// 還沒有資料時告訴畫面原因（金鑰錯誤、證交所日 K 抓不到），不要只顯示「抓資料中」
+$note = null;
+$status = market_status($uid);
+if (!$candles) {
+    if (!empty($status['key_error'])) {
+        $note = '富果金鑰有問題：' . $status['key_error'] . '（到「設定」重新貼上）';
+    } elseif (in_array($tf, ['D', 'W'], true) && daily_owner($uid) === 0 && ($err = state_get("dailyerr:$symbol"))) {
+        $note = '證交所日 K 暫時抓不到（' . $err['value'] . '），會自動再試；可以先看分 K';
+    }
+}
+json_ok(['symbol' => $symbol, 'tf' => $tf, 'candles' => $candles, 'more' => true, 'note' => $note, 'status' => $status]);

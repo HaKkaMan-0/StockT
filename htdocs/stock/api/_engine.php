@@ -443,7 +443,7 @@ class UserFeed
                 return;
             }
             try {
-                $this->ws = new WsClient(config('fugle_ws') ?: FUGLE_WS, 10, config('ca_file') ?: null);
+                $this->ws = new WsClient(config('fugle_ws') ?: FUGLE_WS, 10, ca_file());
                 $this->ws->connect();
                 $this->ws->sendJson(['event' => 'auth', 'data' => ['apikey' => $this->key]]);
                 $this->authed = false;
@@ -555,6 +555,8 @@ class UserFeed
 
 // ---------------------------------------------------------------- 共用（不屬於某個使用者）
 
+const TWSE_FIRST_DAYS = 92;
+
 /** 證交所個股日 K（公開資料，存 user_id 0）。30 分鐘內抓過就略過。 */
 function refresh_twse_daily(string $symbol): void
 {
@@ -565,15 +567,18 @@ function refresh_twse_daily(string $symbol): void
     }
     state_set($k, '1');
     $last = latest_candle_ts(0, $symbol, 'D');
-    $from = $last ? local_dt($last)->format('Y-m-d') : local_dt()->modify('-365 days')->format('Y-m-d');
+    // 第一次只抓最近 3 個月（約 4 次請求，不會被證交所擋）；更早的往左拖時分頁載入
+    $from = $last ? local_dt($last)->format('Y-m-d') : local_dt()->modify('-' . TWSE_FIRST_DAYS . ' days')->format('Y-m-d');
     try {
         $rows = twse_daily($symbol, $from, local_dt()->format('Y-m-d'));
         write_candles(0, $symbol, 'D', daily_rows_to_bars($rows));
+        state_clear("dailyerr:$symbol");
         vlog("證交所日 K：$symbol " . count($rows) . ' 筆');
     } catch (DbBusy $e) {
         state_clear($k);   // 資料庫忙碌：下一輪再抓，不要等 30 分鐘
         logmsg("證交所日 K {$symbol}：資料庫忙碌，下一輪重試");
     } catch (UserError $e) {
+        state_set("dailyerr:$symbol", $e->getMessage());   // K 線圖顯示原因
         logmsg("證交所日 K $symbol 失敗：{$e->getMessage()}");
     }
 }

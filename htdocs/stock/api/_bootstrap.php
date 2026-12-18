@@ -41,13 +41,15 @@ function config(?string $key = null)
             'force_market_open' => false,    // 只給測試：任何時間都當交易時段
             'invite_days' => 7,              // 邀請碼有效天數
             'invite_max_open' => 5,          // 每人最多同時有幾組未使用的邀請碼
-            'ca_file' => '',                 // Windows：CA 憑證檔路徑，同時給 curl 與 WebSocket（審查 S3）
+            'ca_file' => '',                 // Windows：CA 憑證檔路徑，同時給 curl 與 WebSocket（審查 S3）；留空會自動找 XAMPP 的 curl-ca-bundle.crt
             'holidays' => [],                // 國定休市日 ['2027-01-01', ...]（審查 S6）
             'fugle_base' => '',              // 測試用：富果 REST 網址改指到假伺服器（平常留空）
             'fugle_ws' => '',                // 測試用：富果 WebSocket 網址
             'twse_holidays_url' => null,     // 測試用：開休市表網址（空字串＝不連網；null＝證交所 OpenAPI）
             'twse_stock_day_all_url' => null, // 測試用：STOCK_DAY_ALL 網址（null＝證交所 OpenAPI）
             'twse_companies_url' => null,    // 測試用：上市公司產業別網址（null＝證交所 OpenAPI）
+            'twse_stock_day_url' => null,    // 測試用：證交所個股日成交資訊網址（null＝證交所網站）
+            'twse_gap' => null,              // 測試用：證交所網站請求間隔秒數（null＝TWSE_GAP 1.8 秒）
         ];
     }
     return $key === null ? $config : ($config[$key] ?? null);

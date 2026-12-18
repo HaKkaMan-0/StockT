@@ -631,6 +631,32 @@ function merge_bar(?array $acc, array $b, int $time): array
 
 // ================================================================ 富果 REST（只有 worker 呼叫）
 
+/**
+ * CA 憑證檔：config 的 ca_file；沒填而且在 Windows、php.ini 也沒設 curl.cainfo 時，
+ * 自動找 XAMPP 附的 apache\bin\curl-ca-bundle.crt（不關掉憑證驗證）。
+ */
+function ca_file(): ?string
+{
+    static $found = false;
+    if ($found !== false) {
+        return $found;
+    }
+    $found = null;
+    if ((string)config('ca_file') !== '') {
+        return $found = (string)config('ca_file');
+    }
+    if (PHP_OS_FAMILY !== 'Windows' || (string)ini_get('curl.cainfo') !== '') {
+        return $found;
+    }
+    $bin = dirname(PHP_BINARY);   // Apache 模組：C:\xampp\apache\bin；命令列：C:\xampp\php
+    foreach ([$bin . '/curl-ca-bundle.crt', $bin . '/../apache/bin/curl-ca-bundle.crt', $bin . '/extras/ssl/cacert.pem', dirname(__DIR__, 3) . '/apache/bin/curl-ca-bundle.crt'] as $f) {
+        if (is_file($f)) {
+            return $found = realpath($f) ?: $f;
+        }
+    }
+    return $found;
+}
+
 function http_get_json(string $url, array $headers = [], int $timeout = 8): array
 {
     $ch = curl_init($url);
@@ -640,8 +666,8 @@ function http_get_json(string $url, array $headers = [], int $timeout = 8): arra
         CURLOPT_CONNECTTIMEOUT => 4,
         CURLOPT_TIMEOUT => $timeout,
     ]);
-    if (config('ca_file')) {
-        curl_setopt($ch, CURLOPT_CAINFO, config('ca_file')); // Windows（審查 S3）
+    if ($ca = ca_file()) {
+        curl_setopt($ch, CURLOPT_CAINFO, $ca); // Windows（審查 S3）
     }
     $body = curl_exec($ch);
     $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
@@ -787,18 +813,48 @@ function twse_parse_stock_day(array $d): array
 }
 
 /** 證交所個股日 K，一次一個月，月與月之間停 0.6 秒（證交所會擋太密集的請求）。只有上市股票。 */
+/** 證交所網站限制請求頻率（約每 5 秒 3 次，超過會暫時封鎖 IP）：每次請求至少間隔這麼多秒（跨請求共用，記在 app_state） */
+const TWSE_GAP = 1.8;
+
+function twse_throttle(): void
+{
+    $last = (float)(state_get('twse_last_req')['value'] ?? 0);
+    $gap = (float)(config('twse_gap') ?? TWSE_GAP);
+    $wait = $last + $gap - microtime(true);
+    if ($wait > 0) {
+        usleep((int)round(min($wait, $gap) * 1000000));
+    }
+    state_set('twse_last_req', sprintf('%.3f', microtime(true)));
+}
+
+/**
+ * 證交所個股日成交資訊（一次一個月）。一個月失敗時：前面已經抓到的月份照樣回傳（不整批丟掉）；
+ * 第一個月就失敗才丟 UserError。
+ */
 function twse_daily(string $symbol, string $from, string $to): array
 {
     $month = new DateTimeImmutable(substr($from, 0, 7) . '-01', tz());
     $end = new DateTimeImmutable(substr($to, 0, 7) . '-01', tz());
     $out = [];
+    // 新的月份先抓：中途被擋時，留下的是最近的資料（畫面最需要的）
+    $months = [];
     for ($i = 0; $month <= $end && $i < 13; $i++, $month = $month->modify('+1 month')) {
-        if ($i > 0) {
-            usleep(600000);
-        }
-        [$code, $d] = http_get_json(TWSE_STOCK_DAY . '?' . http_build_query(['date' => $month->format('Ymd'), 'stockNo' => $symbol, 'response' => 'json']), [], 10);
-        if ($code >= 400 || !is_array($d)) {
-            throw new UserError("證交所回傳錯誤（HTTP {$code}），可能是請求太頻繁");
+        $months[] = $month;
+    }
+    foreach (array_reverse($months) as $i => $mo) {
+        twse_throttle();
+        $url = (config('twse_stock_day_url') ?? TWSE_STOCK_DAY) . '?' . http_build_query(['date' => $mo->format('Ymd'), 'stockNo' => $symbol, 'response' => 'json']);
+        try {
+            [$code, $d] = http_get_json($url, [], 10);
+            if ($code >= 400 || !is_array($d)) {
+                throw new UserError("證交所回傳錯誤（HTTP {$code}），可能是請求太頻繁");
+            }
+        } catch (UserError $e) {
+            if ($i === 0) {
+                throw $e;
+            }
+            error_log("[stock] 證交所日 K {$symbol} 只抓到 {$i} 個月：" . $e->getMessage());
+            break;
         }
         foreach (twse_parse_stock_day($d) as $r) {
             if ($r['date'] >= $from && $r['date'] <= $to) {
@@ -806,6 +862,7 @@ function twse_daily(string $symbol, string $from, string $to): array
             }
         }
     }
+    usort($out, fn($a, $b) => strcmp($a['date'], $b['date']));
     return $out;
 }
 

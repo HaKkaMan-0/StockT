@@ -21,7 +21,7 @@ const HISTORY_FLOOR_INTRADAY = '2023-05-23';   // 富果分 K 歷史最早日期
 const HISTORY_FLOOR_DAILY = '2010-01-04';      // 日 K 往前最多到這裡
 const HISTORY_PAGE = ['1' => 540, '5' => 300, '15' => 200, '60' => 300, '240' => 500, 'D' => 400, 'W' => 1000];
 // 每次向來源要的區間（日曆天）：都小於一年；1 分 K 取 14 天，避免春節長假整段空白被誤判成「沒有更早資料」
-const HISTORY_CHUNK_DAYS = ['1' => 14, '5' => 45, '15' => 90, '60' => 180, 'D' => 183];
+const HISTORY_CHUNK_DAYS = ['1' => 14, '5' => 45, '15' => 90, '60' => 180, 'D' => 92]; // 日 K 一段約 4 個月（證交所一個月一次請求，間隔 1.8 秒）
 
 /** 圖表刻度 → 實際存在資料庫的刻度 */
 function base_timeframe(string $tf): string

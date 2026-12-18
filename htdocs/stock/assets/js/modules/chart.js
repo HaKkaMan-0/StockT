@@ -245,6 +245,7 @@
         if (!sym) return null;
         const d = await API.get(`candles.php?symbol=${encodeURIComponent(sym)}&tf=${tf}`);
         if (sym !== p.symbol() || tf !== p.tf()) return null; // 已經換了
+        p.note = d.note || null;
         return d.candles;
       }
 
@@ -268,7 +269,7 @@
         if (list === null) return;
         if (!list.length) {
           p.tries++;
-          p.msg.textContent = p.tries > 20 ? '沒有資料（盤中才有分 K；確認 worker 有在跑）' : '等待 worker 抓資料…';
+          p.msg.textContent = p.note || (p.tries > 20 ? '還沒有資料（盤中才有當天的分 K）' : '正在抓資料…');
           return;
         }
         p.msg.textContent = '';

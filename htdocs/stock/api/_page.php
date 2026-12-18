@@ -7,7 +7,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 
-const PAGE_V = '20261213a'; // 靜態檔版本，改版時更新
+const PAGE_V = '20261218a'; // 靜態檔版本，改版時更新
 
 function page_is_admin(int $uid): bool
 {
